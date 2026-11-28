@@ -3,7 +3,7 @@
   <img src="public/logo.svg" alt="Pilothouse logo" width="108" height="108" />
 
   # Pilothouse
-  ### Desktop cockpit with tabbed, embedded terminals for Claude Code, Codex and other terminal AI agents
+  ### One window for your coding agents. Approve from your phone.
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-C8FF2E.svg?labelColor=0B0D10)](LICENSE)
   [![Author](https://img.shields.io/badge/Author-aemresrbyk-181717?logo=github&logoColor=white)](https://github.com/aemresrbyk)
@@ -19,9 +19,27 @@
 
 > Built with the [Electron framework](https://www.electronjs.org/); not affiliated with the OpenJS Foundation or the Electron project.
 
+<p align="center">
+  <a href="https://github.com/aemresrbyk/pilothouse/releases/latest/download/Pilothouse-arm64-mac.dmg"><b>Download for Mac</b></a> ·
+  <a href="https://github.com/aemresrbyk/pilothouse/releases/latest/download/Pilothouse-Setup-x64.exe">Windows</a> ·
+  <a href="https://github.com/aemresrbyk/pilothouse/releases/latest/download/Pilothouse-x86_64-linux.AppImage">Linux</a> ·
+  <a href="https://apps.apple.com/app/id6835669130">iPhone app</a> ·
+  <a href="https://usepilothouse.com/app/">Web app</a> ·
+  <a href="https://youtu.be/b3EmugofFPY">50-second demo</a>
+</p>
+
 **Website:** [usepilothouse.com](https://usepilothouse.com)
 
 Pilothouse keeps all your AI coding projects in one window, and in your pocket: every project gets its own real terminal tab (`node-pty` + `xterm.js`) that starts your agent (`claude`, `codex`, `gemini` or `opencode`) with the flags you choose. You can switch between projects with `⌘1-9`, edit `CLAUDE.md`, browse files and send prompts without leaving the app, and answer your agents from your phone. Free and open source (MIT), no account, no data collected.
+
+| | Pilothouse | An agent CLI on its own | A single-agent app |
+|---|:-:|:-:|:-:|
+| Several agents side by side in one window | ✅ | ❌ | ❌ |
+| One Inbox for every approval, across agents and projects | ✅ | ❌ | ❌ |
+| Answer from your phone or any browser | ✅ | ❌ | Some |
+| Hand the work to another agent when one hits its limit | ✅ | ❌ | ❌ |
+| Two agents debate a plan | ✅ | ❌ | ❌ |
+| Free and open source | ✅ | Varies | Varies |
 
 ---
 
@@ -148,6 +166,22 @@ Your agents (Claude Code, Codex …) talk to their own providers as they always 
 | `Enter` in the input bar | same | Restart Claude with the current flags + input |
 
 On Windows and Linux the app shortcuts add `Shift`, because plain `Ctrl+T/W/K/P/I/F` are keys your shell uses inside the terminal.
+
+---
+
+## FAQ
+
+**Does my code leave my computer?** No. Code, prompts and terminal output stay on your computer and the devices you paired. Phone and web app traffic is end-to-end encrypted; the relay only passes sealed messages. See [Security](https://usepilothouse.com/security.html).
+
+**Do I need an API key or a new account?** No. Pilothouse runs the agent CLIs you already use, with their own logins and plans, and never reads their credentials.
+
+**Can someone else approve commands on my computer?** Only a device you paired with a one-time QR code and allowed on the computer after checking the security code. Risky commands need two taps (and Face ID on the iPhone).
+
+**Does it change how my agents behave?** No. It starts the real CLI in a real terminal. Flags that let an agent act without asking are off by default and shown in red when on.
+
+**Do I need the phone?** No. The desktop app works on its own; remote control is off until you turn it on.
+
+**Is it really free?** Yes, MIT licensed, no paid plan, no ads, no data collection. You still pay your agent providers as usual.
 
 ---
 
