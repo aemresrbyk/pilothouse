@@ -1,0 +1,74 @@
+# Launch day posts (Dec 1)
+
+Post these yourself after the launch is live (11:01 Istanbul). One per platform, no upvote asks, no copy-paste to many subreddits. Product Hunt link: https://www.producthunt.com/posts/pilothouse
+
+---
+
+## X (Twitter)
+
+Attach the video (docs/media/producthunt/video.mp4) or the hero image.
+
+> I launched Pilothouse on Product Hunt today.
+>
+> It's a free, open-source desktop app for running coding agents side by side: Claude Code, Codex, Gemini CLI, Antigravity, opencode. Their approval prompts land in one inbox, and you can answer them from your phone.
+>
+> I'd love your feedback: https://www.producthunt.com/posts/pilothouse
+
+Reply to your own post (thread) with:
+
+> No account, no telemetry, MIT licensed. The phone connection is end-to-end encrypted, the relay in between can't read anything.
+>
+> https://usepilothouse.com
+
+---
+
+## LinkedIn (English)
+
+> Today I launched Pilothouse on Product Hunt.
+>
+> I use Claude Code and Codex every day, usually several at once in different projects, and I kept missing the moment one of them was waiting for me. So I built a tool for it.
+>
+> Pilothouse runs your coding agents side by side in real terminal tabs. Everything they ask for shows up in one inbox, risky commands need a second confirmation, and when you step away you can keep going from the iPhone app or any browser, end-to-end encrypted. When one agent hits its usage limit, another one can pick up the work.
+>
+> It's free and open source (MIT), there's no account and it collects no data.
+>
+> If you use coding agents, I'd really like to hear what you think: https://www.producthunt.com/posts/pilothouse
+
+---
+
+## LinkedIn (Türkçe)
+
+> Bugün Pilothouse'u Product Hunt'ta yayınladım.
+>
+> Her gün Claude Code ve Codex kullanıyorum, genelde farklı projelerde aynı anda birkaç tane. Hangisinin beni beklediğini sürekli kaçırıyordum, ben de bunun için bir araç yaptım.
+>
+> Pilothouse, kodlama agent'larını gerçek terminal sekmelerinde yan yana çalıştırıyor. Sordukları her şey tek bir kutuya düşüyor, riskli komutlar ikinci bir onay istiyor, masadan kalkınca da iPhone uygulamasından ya da herhangi bir tarayıcıdan devam edebiliyorsunuz. Bağlantı uçtan uca şifreli. Bir agent'ın kullanım limiti dolunca işi başka bir agent devralabiliyor.
+>
+> Ücretsiz ve açık kaynak (MIT), hesap gerektirmiyor, hiçbir veri toplamıyor.
+>
+> Kodlama agent'ları kullanıyorsanız fikrinizi duymak isterim: https://www.producthunt.com/posts/pilothouse
+
+---
+
+## Reddit: r/SideProject
+
+Read the subreddit rules the same day before posting. Post once, answer every comment.
+
+**Title:**
+
+> I built a free app to run several coding agents side by side and approve them from my phone
+
+**Body:**
+
+> I use Claude Code and Codex every day, usually a few at once in different projects, and I kept missing when one of them was waiting for an approval. So I built Pilothouse.
+>
+> - each project is a real terminal tab running the agent CLI you pick (Claude Code, Codex, Gemini CLI, Antigravity, opencode) with your own flags
+> - every approval prompt from every agent shows up in one inbox; rm -rf, force-push and similar need a second confirmation
+> - you can answer from an iPhone app or any browser after pairing with a QR code; messages are end-to-end encrypted, the relay only sees ciphertext
+> - when one agent hits its usage limit, you can hand the work to another with the context
+>
+> It's an Electron app, MIT licensed, no account, no telemetry. macOS, Windows and Linux.
+>
+> Site: https://usepilothouse.com
+>
+> I'm launching it on Product Hunt today, but I'm mostly here for feedback: what would make you actually use something like this, and what feels missing?
