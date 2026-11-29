@@ -14,7 +14,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="Three agents working in Pilothouse's grid view; one asks for approval, the tab dot turns amber and the Inbox answers it" width="900" />
+  <img src="docs/media/demo.gif" alt="55-second walkthrough of the real app: four agents side by side, the Inbox answers their approvals, a hand-off from opencode to Codex when it hits its limit, and the QR code that pairs a phone. The agents' output is scripted for the demo." width="900" />
 </p>
 
 > Built with the [Electron framework](https://www.electronjs.org/); not affiliated with the OpenJS Foundation or the Electron project.
