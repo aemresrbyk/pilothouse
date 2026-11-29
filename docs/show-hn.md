@@ -23,3 +23,11 @@ It's MIT licensed and collects nothing. Security notes: https://usepilothouse.co
 I'd like to hear how you handle approvals when an agent runs for a long time, and what you think of the relay design.
 
 **Rules:** no asking for upvotes anywhere, no friends voting from a link (HN detects it), no reposting the same day if it sinks.
+
+**Ready answers (paste only if someone asks):**
+
+*"Is this the same as pilothouse.dev?"* No, different project, same name by coincidence (it started a week before mine). That one is a Go binary with rules before every tool call. Pilothouse is a desktop app: real terminal tabs for each agent, a phone and browser remote, hand-off between agents and on-device voice. MIT, free, no account.
+
+*"Claude Code / Codex already have remote and multi-session features."* They do, each for its own agent. Pilothouse runs all of them side by side in one window and one inbox, stays on your computer, and costs nothing.
+
+*"How are keys exchanged?"* The QR carries a one-time 24-byte code; the pairing request is sealed with a key derived from it, you confirm a 6-digit code on the computer, and the computer then sends a fresh per-device 256-bit key inside the sealed reply. Limits (no forward secrecy, the web app trusts the site's code) are written down at https://usepilothouse.com/security.html (Limits section)
