@@ -24,6 +24,7 @@ export default {
   'Finished, your turn': '已完成，轮到你了',
   'BROWSE FOLDER ON SYSTEM...': '浏览文件夹...',
   'OR DIRECT PATH': '或直接输入路径',
+  'Star on GitHub': '在 GitHub 上点星',
   'CANCEL': '取消',
   'REGISTER': '添加',
   'Browse Folder from Finder (+)': '在访达中选择文件夹 (+)',

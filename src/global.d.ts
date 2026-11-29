@@ -72,6 +72,7 @@ declare global {
       setRemote: (enabled: boolean) => Promise<RemoteInfo>;
       resetRemote: () => Promise<RemoteInfo>;
       openRemoteWeb: () => Promise<void>;
+      openRepo: () => Promise<void>;
       ptyPaste: (id: string, text: string) => Promise<void>;
       queueGet: (id: string) => Promise<string[]>;
       queueAdd: (id: string, text: string) => Promise<string[]>;

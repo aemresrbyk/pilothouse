@@ -475,6 +475,7 @@ function registerIpcHandlers() {
   ipcMain.handle('remote:view-link', async () => { if (!relay) return ''; const l = viewOnlyLink(); clipboard.writeText(l); return l; });
   // Opens the web remote, paired, in the default browser. Only this one URL, never one from the renderer.
   ipcMain.handle('remote:open-web', async () => { if (relay) await shell.openExternal(webPairingLink()); });
+  ipcMain.handle('app:open-repo', () => shell.openExternal('https://github.com/aemresrbyk/pilothouse'));
   ipcMain.handle('remote:revoke', async (_e, deviceId: string) => { revokeDevice(deviceId); return remoteInfo(); });
 
   ipcMain.handle('settings:get', async () => {

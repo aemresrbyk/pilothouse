@@ -24,6 +24,7 @@ export default {
   'Finished, your turn': 'Fertig, du bist dran',
   'BROWSE FOLDER ON SYSTEM...': 'ORDNER IM SYSTEM WÄHLEN...',
   'OR DIRECT PATH': 'ODER PFAD DIREKT',
+  'Star on GitHub': 'Auf GitHub einen Stern geben',
   'CANCEL': 'ABBRECHEN',
   'REGISTER': 'HINZUFÜGEN',
   'Browse Folder from Finder (+)': 'Ordner im Finder wählen (+)',
