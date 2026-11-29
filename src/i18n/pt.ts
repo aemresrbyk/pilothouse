@@ -24,6 +24,7 @@ export default {
   'Finished, your turn': 'Pronto, sua vez',
   'BROWSE FOLDER ON SYSTEM...': 'PROCURAR PASTA NO SISTEMA...',
   'OR DIRECT PATH': 'OU CAMINHO DIRETO',
+  'Star on GitHub': 'Dar uma estrela no GitHub',
   'CANCEL': 'CANCELAR',
   'REGISTER': 'ADICIONAR',
   'Browse Folder from Finder (+)': 'Procurar pasta no Finder (+)',

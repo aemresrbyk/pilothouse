@@ -24,6 +24,7 @@ export default {
   'Finished, your turn': 'Bitti, sıra sende',
   'BROWSE FOLDER ON SYSTEM...': 'SİSTEMDE KLASÖR SEÇ...',
   'OR DIRECT PATH': 'YA DA DOĞRUDAN YOL',
+  'Star on GitHub': 'GitHub\'da yıldız ver',
   'CANCEL': 'İPTAL',
   'REGISTER': 'EKLE',
   'Browse Folder from Finder (+)': 'Finder’dan klasör seç (+)',

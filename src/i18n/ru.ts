@@ -24,6 +24,7 @@ export default {
   'Finished, your turn': 'Готово, ваш ход',
   'BROWSE FOLDER ON SYSTEM...': 'ВЫБРАТЬ ПАПКУ...',
   'OR DIRECT PATH': 'ИЛИ ПУТЬ НАПРЯМУЮ',
+  'Star on GitHub': 'Поставить звезду на GitHub',
   'CANCEL': 'ОТМЕНА',
   'REGISTER': 'ДОБАВИТЬ',
   'Browse Folder from Finder (+)': 'Выбрать папку в Finder (+)',

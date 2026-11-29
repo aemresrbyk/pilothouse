@@ -606,6 +606,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Footer */}
         <div className="flex-shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-[#1b2131] bg-[#10131d]">
           <button
+            onClick={() => window.electronAPI.openRepo()}
+            className="mr-auto text-xs text-zinc-500 hover:text-[#C8FF2E] px-2 py-1 rounded transition-colors"
+          >
+            ★ <span>Star on GitHub</span>
+          </button>
+          <button
             onClick={() => {
               playClickSound();
               onClose();

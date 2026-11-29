@@ -24,6 +24,7 @@ export default {
   'Finished, your turn': '完了、あなたの番です',
   'BROWSE FOLDER ON SYSTEM...': 'フォルダを選択...',
   'OR DIRECT PATH': 'またはパスを直接入力',
+  'Star on GitHub': 'GitHub でスターを付ける',
   'CANCEL': 'キャンセル',
   'REGISTER': '追加',
   'Browse Folder from Finder (+)': 'Finder でフォルダを選択 (+)',
