@@ -1,6 +1,6 @@
 # Launch day posts (Dec 1)
 
-Post these yourself after the launch is live (11:01 Istanbul). One per platform, no upvote asks, no copy-paste to many subreddits. Product Hunt link: https://www.producthunt.com/posts/pilothouse
+Post these yourself after the launch is live (11:01 Istanbul). One per platform, no upvote asks, no copy-paste to many subreddits. Product Hunt link: https://www.producthunt.com/posts/pilothouse (slug checked 2026-11-29 on the edit page; open it once after 11:01 to confirm). Ready answers to "same as pilothouse.dev?" and "Claude/Codex already do this" are at the end of docs/show-hn.md.
 
 ---
 
