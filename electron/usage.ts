@@ -8,7 +8,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { execFile } from 'child_process';
-import { AGENTS } from '../src/types';
+import { AGENTS, AgentQuota } from '../src/types';
 
 export interface UsageWindow { label: string; usedPercent: number; resetsAt?: number }
 export interface AgentUsage { agent: string; windows: UsageWindow[]; plan?: string; updatedAt?: number; note?: string }
@@ -107,6 +107,14 @@ export function codexUsage(codexHome = path.join(os.homedir(), '.codex'), now = 
     }
   } catch {}
   return null;
+}
+
+// How full each agent's plan is: its fullest window. Agents without local data are left out.
+export function agentQuotas(claude = claudeUsage(), codex = codexUsage()): AgentQuota[] {
+  return ([['claude', claude], ['codex', codex]] as const).flatMap(([agent, u]) => {
+    const top = [...(u?.windows || [])].sort((a, b) => b.usedPercent - a.usedPercent)[0];
+    return top ? [{ agent, used: top.usedPercent, resetsAt: top.resetsAt }] : [];
+  });
 }
 
 export interface TodoItem { file: string; line: number; text: string; kind: 'todo' | 'task' }

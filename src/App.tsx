@@ -8,7 +8,7 @@ import {
   Volume2
 } from 'lucide-react';
 import { useVoice } from './hooks/useVoice';
-import { ProjectItem, ProjectFlags, AppSettings, TabSession, AppTheme, PtyStatus, TabState, InboxEvent, PendingLaunch, handoffPrompt, agentById, agentBinary, agentFlagPresets } from './types';
+import { ProjectItem, ProjectFlags, AppSettings, TabSession, AppTheme, PtyStatus, TabState, InboxEvent, AgentQuota, NEAR_LIMIT, PendingLaunch, handoffPrompt, agentById, agentBinary, agentFlagPresets } from './types';
 import { InboxPanel } from './components/InboxPanel';
 import { SetupWizard, SetupResult } from './components/SetupWizard';
 import { isMac, isAppShortcut, keyLabel, tabKeyLabel } from './utils/platform';
@@ -289,6 +289,29 @@ export const App: React.FC = () => {
       n.onclick = () => { window.electronAPI.focusApp(); setIsInboxOpen(true); };
     }
   }), []);
+
+  // Plan usage, read from local files every minute. The first time an agent with an open tab gets close to its limit,
+  // say so once; the Inbox offers the hand-off.
+  const [quotas, setQuotas] = useState<AgentQuota[]>([]);
+  useEffect(() => {
+    const warned = new Set<string>();
+    const poll = () => window.electronAPI.agentQuotas().then((list) => {
+      setQuotas(list);
+      const ctx = statusCtx.current;
+      for (const q of list) {
+        if (q.used < NEAR_LIMIT) { warned.delete(q.agent); continue; }
+        const tab = ctx.tabs.find((t) => !t.initialCommand && t.isLaunched && (ctx.projects.find((p) => p.id === t.projectId)?.agent || 'claude') === q.agent);
+        if (!tab || warned.has(q.agent)) continue;
+        warned.add(q.agent);
+        if (!ctx.notify) continue;
+        const n = new Notification(agentById(q.agent).name, { body: `${q.used}% of the plan limit used. You can continue with another agent from the Inbox.` });
+        n.onclick = () => { window.electronAPI.focusApp(); setIsInboxOpen(true); };
+      }
+    }).catch(() => {});
+    poll();
+    const timer = setInterval(poll, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Looking at a tab clears its "unseen" and "failed" marks.
   useEffect(() => {
@@ -845,6 +868,7 @@ export const App: React.FC = () => {
         tabs={tabs}
         projects={projects}
         tabStatus={tabStatus}
+        quotas={quotas}
         events={events}
         awaySince={awaySince}
         onGoToTab={setActiveTabId}

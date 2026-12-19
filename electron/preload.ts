@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { SetupProject } from './setup';
 import type { AgentOptions } from './agentOptions';
-import { ProjectItem, AppSettings, TerminalOption, FileItem, ClaudeSession, RunCommand, MemoryFile, PtyStatus, TranscriptMessage, HistoryHit, RemoteInfo, LastTurn, TurnCheck } from '../src/types';
+import { AgentQuota, ProjectItem, AppSettings, TerminalOption, FileItem, ClaudeSession, RunCommand, MemoryFile, PtyStatus, TranscriptMessage, HistoryHit, RemoteInfo, LastTurn, TurnCheck } from '../src/types';
 
 export const electronAPI = {
   getProjects: (): Promise<ProjectItem[]> => ipcRenderer.invoke('projects:get'),
@@ -121,6 +121,7 @@ export const electronAPI = {
     ipcRenderer.on('pty:failed', listener);
     return () => { ipcRenderer.removeListener('pty:failed', listener); };
   },
+  agentQuotas: (): Promise<AgentQuota[]> => ipcRenderer.invoke('agents:quotas'),
   ptyResources: (): Promise<{ id: string; cpu: number; memMB: number }[]> => ipcRenderer.invoke('pty:resources'),
   onPtyLimit: (callback: (info: { id: string }) => void): (() => void) => {
     const listener = (_e: any, info: { id: string }) => callback(info);

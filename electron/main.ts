@@ -14,7 +14,7 @@ import { startControlServer, CONTROL_FILE, stripAnsi, pasteText } from './contro
 import { Activity, newActivity, noteOutput, nextStatus, hitLimit } from './activity';
 import { startRemoteServer, remoteApi, webPairingLink, viewOnlyLink, RemoteDeps, pairingLink, resetPairCode, revokeDevice, listDevices, pushTargets, forgetPushTokens, activityTargets, forgetActivityTokens, webPushTargets, forgetWebPush, vapidKeys, sessionView, autoChoice, isRefusal, audit } from './remote';
 import { apnsConfig, sendPush, sendWebPush, sendActivity } from './push';
-import { agentOfCommand, withClaudeStatus, ensureClaudeStatusHook } from './usage';
+import { agentOfCommand, agentQuotas, withClaudeStatus, ensureClaudeStatusHook } from './usage';
 import http from 'http';
 import { writeHandoff } from './handoff';
 import { detectAgents, scanProjects, findAgentBinary } from './setup';
@@ -698,6 +698,8 @@ function registerIpcHandlers() {
     return items.length ? { items } : { error: out.slice(0, 300) };
   });
   ipcMain.handle('debate:stop', (_e, projectPath: string) => stopDebate(projectPath));
+
+  ipcMain.handle('agents:quotas', () => agentQuotas());
 
   ipcMain.handle('pty:resources', async () => {
     const live = [...ptySessions.entries()];
