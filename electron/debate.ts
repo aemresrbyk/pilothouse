@@ -82,6 +82,22 @@ export function askAgent(bin: string, agent: string, prompt: string, cwd: string
   });
 }
 
+// Second-agent review (opt-in): the tab's uncommitted changes, or its last commit when everything is committed.
+// Cut to fit a Windows command line (32K); the reviewer can open the files for the rest.
+const MAX_CHANGES = 20_000;
+export async function changesOf(cwd: string): Promise<string> {
+  const git = (...args: string[]) => new Promise<string>((resolve) =>
+    execFile('git', ['-C', cwd, ...args], { timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (_err, out) => resolve(String(out || ''))));
+  const [status, diff] = await Promise.all([git('status', '--short'), git('diff', '--no-ext-diff', 'HEAD')]);
+  const text = status.trim()
+    ? `Changed files (new ones, marked ??, are not in the diff: open them):\n${status}\n${diff}`
+    : await git('show', '--no-ext-diff', 'HEAD');
+  return text.length > MAX_CHANGES ? `${text.slice(0, MAX_CHANGES)}\n… (cut here; open the files for the rest)` : text;
+}
+export const reviewPrompt = (author: string, request: string, changes: string) =>
+  `Another coding agent (${author}) changed this project. Review its work: bugs, parts of the request it missed, security problems. You can read the project files, but do not change anything. List only real problems, most serious first, each with the file and line and how to fix it, in under 300 words. If there are none, say so in one line. Write in the language of the request.\n\nREQUEST:\n${request.slice(0, 4000) || '(unknown)'}\n\nCHANGES:\n${changes}`;
+export const noAnswer = (text: string) => text.startsWith(NO_ANSWER);
+
 // "DONE: x" / "NOT DONE: y - why" lines from the Inbox check; anything else the agent says is ignored.
 export const parseCheck = (out: string) => out.split('\n').map((l) => l.replace(/^[\s*>\-•]+/, '').match(/^(NOT DONE|DONE)\s*[:：]\s*(.+)$/i))
   .filter((m): m is RegExpMatchArray => !!m).map((m) => ({ text: m[2].trim(), done: m[1].toUpperCase() === 'DONE' }));

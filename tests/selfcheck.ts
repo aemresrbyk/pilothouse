@@ -768,6 +768,18 @@ if (bin && hasModel()) {
   // The fullest window counts; an agent without data is left out.
   assert.deepStrictEqual(u.agentQuotas(cu, xu).map(q => [q.agent, q.used]), [['claude', 42], ['codex', 62]]);
   assert.deepStrictEqual(u.agentQuotas(null, xu).map(q => q.agent), ['codex']);
+  // Two full windows: the agent is back only after the later reset. One full: its own reset.
+  const win = (label: string, usedPercent: number, resetsAt: number) => ({ label, usedPercent, resetsAt });
+  assert.equal(u.agentQuotas({ agent: 'c', windows: [win('5 hours', 100, 10), win('week', 97, 99)] }, null)[0].resetsAt, 99);
+  assert.equal(u.agentQuotas({ agent: 'c', windows: [win('5 hours', 100, 10), win('week', 60, 99)] }, null)[0].resetsAt, 10);
+  // Close to the limit: told once, only with a tab open, and again after a reset.
+  const { newlyNear } = await import('../src/types');
+  const warned = new Set<string>(), q = (used: number) => [{ agent: 'claude', used }];
+  assert.equal(newlyNear(q(90), ['codex'], warned).length, 0);
+  assert.equal(newlyNear(q(90), ['claude'], warned).length, 1);
+  assert.equal(newlyNear(q(95), ['claude'], warned).length, 0);
+  assert.equal(newlyNear(q(3), ['claude'], warned).length, 0);
+  assert.equal(newlyNear(q(85), ['claude'], warned).length, 1);
   assert.equal(u.codexUsage(fs.mkdtempSync(path.join(os.tmpdir(), 'ph-nocodex-'))), null);
 
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-todo-'));
@@ -775,6 +787,18 @@ if (bin && hasModel()) {
   fs.writeFileSync(path.join(repo, 'a.ts'), 'const x = 1; // TODO: handle errors\n// FIXME later\nconst todos = 2;\n');
   fs.writeFileSync(path.join(repo, 'plan.md'), '- [x] done\n- [ ] write tests\n');
   execFileSync('git', ['add', '.'], { cwd: repo });
+  // Second-agent review: uncommitted changes (new files by name), else the last commit, cut to a safe length.
+  const { changesOf } = await import('../electron/debate');
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'first commit'], { cwd: repo });
+  assert.match(await changesOf(repo), /first commit/);
+  fs.writeFileSync(path.join(repo, 'new.ts'), 'export {};\n');
+  fs.appendFileSync(path.join(repo, 'a.ts'), 'const added = 3;\n');
+  const changes = await changesOf(repo);
+  assert.ok(changes.includes('?? new.ts') && changes.includes('+const added = 3;'));
+  fs.appendFileSync(path.join(repo, 'a.ts'), 'x'.repeat(50_000));
+  assert.ok((await changesOf(repo)).length < 21_000);
+  assert.equal(await changesOf(fs.mkdtempSync(path.join(os.tmpdir(), 'ph-nogit-'))), '');
+  execFileSync('git', ['checkout', '-q', 'a.ts'], { cwd: repo });
   const todos = await u.projectTodos(repo);
   assert.deepStrictEqual(todos.map(t => [t.file, t.line, t.kind]), [['plan.md', 2, 'task'], ['a.ts', 1, 'todo'], ['a.ts', 2, 'todo']]);
   delete process.env.PILOTHOUSE_DIR;

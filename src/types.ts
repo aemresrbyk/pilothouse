@@ -200,6 +200,15 @@ export interface AgentQuota {
   resetsAt?: number;
 }
 export const NEAR_LIMIT = 85;
+// Agents that just got close to their limit while one of their tabs is open; each is reported once until it resets.
+export function newlyNear(quotas: AgentQuota[], open: (string | undefined)[], warned: Set<string>): AgentQuota[] {
+  return quotas.filter((q) => {
+    if (q.used < NEAR_LIMIT) { warned.delete(q.agent); return false; }
+    if (!open.includes(q.agent) || warned.has(q.agent)) return false;
+    warned.add(q.agent);
+    return true;
+  });
+}
 
 export interface InboxEvent {
   tabId: string;
@@ -242,6 +251,7 @@ export interface AppSettings {
   remoteEnabled?: boolean; // phone remote over Tailscale, toggled live from Settings
   autoApproveRules?: string[]; // phrases; a non-risky approval prompt containing one is answered with its first option
   notificationsEnabled?: boolean;
+  secondReview?: boolean; // opt-in: "Review with …" buttons on finished tabs in the Inbox
   voiceEnabled?: boolean;
   voiceHotkey?: string; // Electron accelerator, default CommandOrControl+Shift+Space
   voiceLanguage?: string; // 'auto' | 'en' | 'tr' …

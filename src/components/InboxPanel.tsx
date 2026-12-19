@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Inbox, X, Cpu, ArrowRight, Square, CornerDownLeft, Check, AlertTriangle, ListChecks } from 'lucide-react';
+import { Inbox, X, Cpu, ArrowRight, Square, CornerDownLeft, Check, Clock, AlertTriangle, ListChecks } from 'lucide-react';
 import { ProjectItem, TabSession, TabState, InboxEvent, AgentQuota, NEAR_LIMIT, AGENTS, LastTurn, TurnCheck } from '../types';
 import { ThemeConfig } from '../theme';
 import { parseChoices, Choice } from '../utils/inbox';
@@ -11,6 +11,7 @@ interface InboxPanelProps {
   projects: ProjectItem[];
   tabStatus: Record<string, TabState>;
   quotas: AgentQuota[];
+  secondReview: boolean; // Settings → Second-agent review
   events: InboxEvent[];
   awaySince: number | null; // set when the panel opened by itself after you were away
   onGoToTab: (tabId: string) => void;
@@ -34,7 +35,7 @@ const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit
 
 // One column for everything the agents ask you, what failed, and what each tab is using.
 export const InboxPanel: React.FC<InboxPanelProps> = ({
-  isOpen, onClose, tabs, projects, tabStatus, quotas, events, awaySince, onGoToTab, onStopTab, onHandoff, themeConfig: t
+  isOpen, onClose, tabs, projects, tabStatus, quotas, secondReview, events, awaySince, onGoToTab, onStopTab, onHandoff, themeConfig: t
 }) => {
   const [view, setView] = useState<'inbox' | 'resources'>('inbox');
   const [choices, setChoices] = useState<Record<string, Choice[]>>({});
@@ -43,6 +44,9 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
   const [turns, setTurns] = useState<Record<string, LastTurn | null>>({});
   const [checks, setChecks] = useState<Record<string, { items?: TurnCheck[]; error?: string; busy?: boolean }>>({});
   const [openReply, setOpenReply] = useState<Record<string, boolean>>({});
+  const [reviews, setReviews] = useState<Record<string, { by: string; text?: string; error?: string; busy?: boolean }>>({});
+  const [reviewers, setReviewers] = useState<string[]>([]);
+  const [resumes, setResumes] = useState<Record<string, number | null>>({});
   // Take focus from the terminal, or 1–9 would also be typed into it.
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (isOpen) boxRef.current?.focus(); }, [isOpen]);
@@ -54,7 +58,8 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
   const waiting = tabs.filter((x) => tabStatus[x.id]?.status === 'waiting');
   const failed = tabs.filter((x) => tabStatus[x.id]?.failed !== undefined && tabStatus[x.id]?.status !== 'waiting');
   const limited = tabs.filter((x) => tabStatus[x.id]?.limit);
-  const finished = tabs.filter((x) => tabStatus[x.id]?.unseen && tabStatus[x.id]?.status === 'idle' && tabStatus[x.id]?.failed === undefined && !tabStatus[x.id]?.limit);
+  // A review keeps its card until you send or dismiss it, also after you looked at the tab.
+  const finished = tabs.filter((x) => (tabStatus[x.id]?.unseen || reviews[x.id]) && tabStatus[x.id]?.status === 'idle' && tabStatus[x.id]?.failed === undefined && !tabStatus[x.id]?.limit);
   const agentOf = (tab: TabSession) => projects.find((p) => p.id === tab.projectId)?.agent || 'claude';
   const quotaOf = (agentId: string) => quotas.find((q) => q.agent === agentId);
   // Only tabs at rest: a hand-off restarts the tab, so never suggest it in the middle of a task.
@@ -80,6 +85,30 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
       .then((rows) => live && setTurns(Object.fromEntries(rows)));
     return () => { live = false; };
   }, [isOpen, finishedKey]);
+
+  useEffect(() => {
+    if (isOpen && secondReview) window.electronAPI.debateAgents().then(setReviewers).catch(() => {});
+  }, [isOpen, secondReview]);
+  const dropReview = (tabId: string) => setReviews(({ [tabId]: _gone, ...rest }) => rest);
+  const runReview = async (tabId: string, by: string) => {
+    setReviews((r) => ({ ...r, [tabId]: { by, busy: true } }));
+    const r = await window.electronAPI.tabReview(tabId, by).catch((e) => ({ error: String(e?.message || e) }));
+    setReviews((all) => ({ ...all, [tabId]: { by, ...r } }));
+  };
+  const sendReview = (tabId: string) => {
+    const r = reviews[tabId];
+    if (!r?.text) return;
+    window.electronAPI.ptyPaste(tabId, `${AGENTS.find((a) => a.id === r.by)?.name} reviewed your changes. Fix what is right, and say where you disagree:\n\n${r.text}`);
+    dropReview(tabId);
+  };
+
+  // A planned resume belongs to one limit; the next limit starts without one.
+  const limitedKey = limited.map((x) => x.id).join(',');
+  useEffect(() => setResumes((r) => Object.fromEntries(Object.entries(r).filter(([id]) => limitedKey.split(',').includes(id)))), [limitedKey]);
+  const setResume = async (tabId: string, on: boolean) => {
+    const at = await window.electronAPI.tabResume(tabId, on).catch(() => null);
+    setResumes((r) => ({ ...r, [tabId]: at }));
+  };
 
   const runCheck = async (tabId: string) => {
     setChecks((c) => ({ ...c, [tabId]: { busy: true } }));
@@ -197,6 +226,52 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
     );
   };
 
+  const when = (at: number) => <span data-no-i18n>{new Date(at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>;
+  const small = 'px-2 py-1 rounded border text-xs hover:opacity-80 disabled:opacity-50';
+  const resumeRow = (tab: TabSession) => {
+    const at = resumes[tab.id];
+    if (at) return (
+      <div className="flex items-center gap-2 text-xs" style={{ color: t.textSecondary }}>
+        <Clock className="w-3 h-3" /><span><span>Resumes</span> {when(at)}</span>
+        <button onClick={() => setResume(tab.id, false)} className={small} style={{ borderColor: t.border, color: t.textMuted }}>Cancel</button>
+      </div>
+    );
+    const reset = quotaOf(agentOf(tab))?.resetsAt;
+    if (!reset) return null;
+    return (
+      <button onClick={() => setResume(tab.id, true)} className={`self-start flex items-center gap-1 ${small}`} style={{ borderColor: t.accent, color: t.accent }}
+        title="Sends “continue” to the agent after the reset. Keep Pilothouse open and the computer awake.">
+        <Clock className="w-3 h-3" /> <span>Resume when the limit resets</span> <span>·</span> {when(reset)}
+      </button>
+    );
+  };
+
+  const review = (tab: TabSession) => {
+    const r = reviews[tab.id];
+    if (r?.busy) return <span className="text-xs" style={{ color: t.textMuted }}>Reviewing…</span>;
+    if (r) return (
+      <div className="flex flex-col gap-1.5 rounded border p-2 text-xs" style={{ borderColor: t.border }}>
+        <span className="font-bold" style={{ color: t.textSecondary }}>{AGENTS.find((a) => a.id === r.by)?.name}</span>
+        <p data-no-i18n className="whitespace-pre-wrap break-words max-h-56 overflow-auto" style={{ color: r.error ? RED : t.textPrimary }}>{r.error || r.text}</p>
+        <div className="flex gap-1.5">
+          {r.text && <button onClick={() => sendReview(tab.id)} className={small} style={{ borderColor: t.border, color: t.accent }}>Send to the agent</button>}
+          <button onClick={() => dropReview(tab.id)} className={small} style={{ borderColor: t.border, color: t.textMuted }}>Dismiss</button>
+        </div>
+      </div>
+    );
+    if (!secondReview) return null;
+    return (
+      <div className="flex flex-wrap gap-1.5">
+        {AGENTS.filter((a) => a.id !== agentOf(tab) && reviewers.includes(a.id)).map((a) => (
+          <button key={a.id} onClick={() => runReview(tab.id, a.id)} className={small} style={{ borderColor: t.border, color: t.accent }}
+            title="Another agent reads the changes without touching them (uses your quota there)">
+            Review with {a.name}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
   const handoffButtons = (tab: TabSession) => (
     <div className="flex flex-wrap gap-1.5">
       {AGENTS.filter((a) => a.id !== agentOf(tab)).map((a) => (
@@ -218,6 +293,7 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
       )}
       {limited.map((tab) => card(tab, 'limit', (
         <div className="flex flex-col gap-1.5">
+          {resumeRow(tab)}
           <span className="text-xs" style={{ color: t.textSecondary }}>
             Continue with another agent. It gets the conversation, the changed files and the project memory.
           </span>
@@ -240,6 +316,7 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
       )))}
       {finished.map((tab) => card(tab, 'finished', (<>
         {summary(tab)}
+        {review(tab)}
         <form onSubmit={(e) => { e.preventDefault(); reply(tab.id); }} className="flex gap-1.5">
           <input value={replies[tab.id] || ''} onChange={(e) => setReplies((r) => ({ ...r, [tab.id]: e.target.value }))}
             placeholder="Reply to the agent…" aria-label={`Reply to ${name(tab)}`}
@@ -256,7 +333,7 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
           <div className="flex flex-col gap-1.5">
             <span className="text-xs" style={{ color: t.textSecondary }}>
               <span>Plan limit used</span><span>: {q.used}%</span>
-              {q.resetsAt && <> · <span>Resets</span> <span data-no-i18n>{new Date(q.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span></>}
+              {q.resetsAt && <> · <span>Resets</span> {when(q.resetsAt)}</>}
             </span>
             {handoffButtons(tab)}
           </div>
