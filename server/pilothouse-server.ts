@@ -17,11 +17,11 @@ import QRCode from 'qrcode';
 import { remoteApi, startRemoteServer, webPairingLink, pairingLink, pushTargets, forgetPushTokens, activityTargets, forgetActivityTokens, webPushTargets, forgetWebPush, vapidKeys, sessionView, audit, RemoteDeps } from '../electron/remote';
 import { startRelayLink } from '../electron/relayLink';
 import { Screen } from '../electron/screen';
-import { newActivity, noteOutput, nextStatus, Activity } from '../electron/activity';
+import { newActivity, noteOutput, nextStatus, hitLimit, Activity } from '../electron/activity';
 import { stripAnsi } from '../electron/control';
-import { agentOfCommand, withClaudeStatus, ensureClaudeStatusHook } from '../electron/usage';
-import { sendPush, sendWebPush, sendActivity } from '../electron/push';
-import { agentById, buildAgentCommand, ProjectItem, PtyStatus } from '../src/types';
+import { agentOfCommand, agentQuotas, withClaudeStatus, ensureClaudeStatusHook } from '../electron/usage';
+import { sendPush, sendWebPush, sendActivity, PushMessage } from '../electron/push';
+import { agentById, newlyNear, buildAgentCommand, ProjectItem, PtyStatus } from '../src/types';
 
 const OUTPUT_KEEP = 60_000;
 
@@ -96,16 +96,27 @@ setInterval(() => {
     if (status === t.act.status) continue;
     const prev = t.act.status;
     t.act.status = status;
+    t.limited = status !== 'running' && (t.limited || hitLimit(tail));
     if (status !== 'waiting' && !(status === 'idle' && prev === 'running' && t.act.lastInput)) continue;
     const v = sessionView({ id, cwd: t.cwd, status, buf: t.buf }, projects);
     const msg = status === 'waiting'
       ? { title: v.project, body: v.summary || 'Needs your approval', category: v.choices.length >= 2 ? (v.risk === 'danger' ? 'APPROVAL_RISKY' : 'APPROVAL') : undefined, data: { sid: id, sig: v.sig } }
-      : { title: v.project, body: 'Finished. Your turn.', data: { sid: id } };
-    const apns = pushTargets(), web = webPushTargets();
-    if (apns.length) sendPush(apns, msg).then(forgetPushTokens).catch(() => {});
-    if (web.length) sendWebPush(vapidKeys(), web, msg).then(forgetWebPush).catch(() => {});
+      : { title: v.project, body: t.limited ? 'Usage limit reached.' : 'Finished. Your turn.', data: { sid: id } };
+    push(msg);
   }
 }, 1000);
+
+function push(msg: PushMessage) {
+  const apns = pushTargets(), web = webPushTargets();
+  if (apns.length) sendPush(apns, msg).then(forgetPushTokens).catch(() => {});
+  if (web.length) sendWebPush(vapidKeys(), web, msg).then(forgetWebPush).catch(() => {});
+}
+
+// Plan usage close to its limit: one push per agent until it resets, as the desktop does.
+const nearWarned = new Set<string>();
+setInterval(() => {
+  for (const q of newlyNear(agentQuotas(), [...tabs.values()].map((t) => t.agent), nearWarned)) push({ title: agentById(q.agent).name, body: `${q.used}% of the plan limit used.` });
+}, 60_000);
 
 async function showPairing() {
   const link = webPairingLink();
