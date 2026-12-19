@@ -109,11 +109,13 @@ export function codexUsage(codexHome = path.join(os.homedir(), '.codex'), now = 
   return null;
 }
 
-// How full each agent's plan is: its fullest window. Agents without local data are left out.
+// How full each agent's plan is: its fullest window. Agents without local data are left out. With several windows
+// full, the agent works again only after the last of them resets.
 export function agentQuotas(claude = claudeUsage(), codex = codexUsage()): AgentQuota[] {
   return ([['claude', claude], ['codex', codex]] as const).flatMap(([agent, u]) => {
     const top = [...(u?.windows || [])].sort((a, b) => b.usedPercent - a.usedPercent)[0];
-    return top ? [{ agent, used: top.usedPercent, resetsAt: top.resetsAt }] : [];
+    const full = (u?.windows || []).filter((w) => w.usedPercent >= 95 && w.resetsAt).map((w) => w.resetsAt!);
+    return top ? [{ agent, used: top.usedPercent, resetsAt: full.length ? Math.max(...full) : top.resetsAt }] : [];
   });
 }
 

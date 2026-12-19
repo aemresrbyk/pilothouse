@@ -65,6 +65,8 @@ declare global {
       debateAgents: () => Promise<string[]>;
       tabLastTurn: (tabId: string) => Promise<import('./types').LastTurn | null>;
       tabCheck: (tabId: string) => Promise<{ items?: import('./types').TurnCheck[]; error?: string }>;
+      tabReview: (tabId: string, reviewer: string) => Promise<{ text?: string; error?: string }>;
+      tabResume: (tabId: string, on: boolean) => Promise<number | null>;
       onDebateUpdate: (callback: (u: { projectPath: string; markdown?: string; done?: boolean; error?: string }) => void) => () => void;
       agentOptions: (agentId: string) => Promise<AgentOptions>;
       geminiKeyStatus: () => Promise<{ hasKey: boolean; last4?: string }>;

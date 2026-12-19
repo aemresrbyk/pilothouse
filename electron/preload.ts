@@ -137,6 +137,8 @@ export const electronAPI = {
   debateAgents: (): Promise<string[]> => ipcRenderer.invoke('debate:agents'),
   tabLastTurn: (tabId: string): Promise<LastTurn | null> => ipcRenderer.invoke('tab:lastTurn', tabId),
   tabCheck: (tabId: string): Promise<{ items?: TurnCheck[]; error?: string }> => ipcRenderer.invoke('tab:check', tabId),
+  tabReview: (tabId: string, reviewer: string): Promise<{ text?: string; error?: string }> => ipcRenderer.invoke('tab:review', tabId, reviewer),
+  tabResume: (tabId: string, on: boolean): Promise<number | null> => ipcRenderer.invoke('tab:resume', tabId, on),
   onDebateUpdate: (callback: (u: { projectPath: string; markdown?: string; done?: boolean; error?: string }) => void): (() => void) => {
     const listener = (_e: any, u: any) => callback(u);
     ipcRenderer.on('debate:update', listener);

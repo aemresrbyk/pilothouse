@@ -584,6 +584,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </span>
           </label>
 
+          {/* Second-agent review */}
+          <label className="flex items-start gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={!!formData.secondReview}
+              onChange={(e) => setFormData({ ...formData, secondReview: e.target.checked })}
+              className="mt-0.5 w-3.5 h-3.5 rounded bg-zinc-900 border-[#2a344a] accent-[#C8FF2E] cursor-pointer"
+            />
+            <span>
+              <span className="text-xs text-zinc-300 block">Second-agent review</span>
+              <span className="text-[10px] text-zinc-600">
+                Adds a button to finished tabs in the Inbox: another agent reads the changes and lists problems. Runs only when you press it, on your account with that agent.
+              </span>
+            </span>
+          </label>
+
           {/* Local control API */}
           <label className="flex items-start gap-2 cursor-pointer select-none">
             <input

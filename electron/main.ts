@@ -13,18 +13,18 @@ import { listProjectFiles, readFileContent, getProjectSessions, getCodexSessions
 import { startControlServer, CONTROL_FILE, stripAnsi, pasteText } from './control';
 import { Activity, newActivity, noteOutput, nextStatus, hitLimit } from './activity';
 import { startRemoteServer, remoteApi, webPairingLink, viewOnlyLink, RemoteDeps, pairingLink, resetPairCode, revokeDevice, listDevices, pushTargets, forgetPushTokens, activityTargets, forgetActivityTokens, webPushTargets, forgetWebPush, vapidKeys, sessionView, autoChoice, isRefusal, audit } from './remote';
-import { apnsConfig, sendPush, sendWebPush, sendActivity } from './push';
+import { apnsConfig, sendPush, sendWebPush, sendActivity, PushMessage } from './push';
 import { agentOfCommand, agentQuotas, withClaudeStatus, ensureClaudeStatusHook } from './usage';
 import http from 'http';
 import { writeHandoff } from './handoff';
 import { detectAgents, scanProjects, findAgentBinary } from './setup';
-import { runDebate, askAgent, DEBATE_AGENTS, parseCheck } from './debate';
+import { runDebate, askAgent, DEBATE_AGENTS, parseCheck, changesOf, reviewPrompt, noAnswer } from './debate';
 import type { ChildProcess } from 'child_process';
 import { agentOptions } from './agentOptions';
 import { geminiKeyStatus, setGeminiApiKey } from './geminiKey';
 import { processUsage } from './resources';
 import { whisperBinary, hasModel, downloadModel, transcribe, speak, stopSpeaking, MODEL_BYTES } from './voice';
-import { ProjectItem, AppSettings, ClaudeSession, PtyStatus, agentById, agentBinary, buildAgentCommand } from '../src/types';
+import { ProjectItem, AppSettings, ClaudeSession, PtyStatus, agentById, newlyNear, agentBinary, buildAgentCommand } from '../src/types';
 
 // The built directory structure
 process.env.DIST = path.join(__dirname, '../dist');
@@ -45,7 +45,7 @@ async function headlessBin(a: string): Promise<string | undefined> {
 }
 const headlessEnv = (bins: string[]) => ({ ...process.env, PATH: [...new Set(bins.map((b) => path.dirname(b))), `${os.homedir()}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(path.delimiter) });
 
-const ptyMeta = new Map<string, { cwd: string; buf: string; act: Activity; sender: Electron.WebContents; limited?: boolean; agent?: string; cols: number; rows: number; screen?: Screen; queue?: string[]; queueBusy?: NodeJS.Timeout }>();
+const ptyMeta = new Map<string, { cwd: string; buf: string; act: Activity; sender: Electron.WebContents; limited?: boolean; agent?: string; cols: number; rows: number; screen?: Screen; queue?: string[]; queueBusy?: NodeJS.Timeout; resumeAt?: number }>();
 function screenOf(id: string) {
   const m = ptyMeta.get(id);
   if (!m || !ptySessions.has(id)) return null;
@@ -192,21 +192,20 @@ app.whenReady().then(() => {
     let changed = false;
     for (const [id, m] of ptyMeta) {
       if (!ptySessions.has(id)) continue;
+      if (m.resumeAt && now >= m.resumeAt) resumeTab(id);
       const tail = stripAnsi(m.buf.slice(-2000)).slice(-600);
       const status = nextStatus(m.act, now, tail);
       if (status === m.act.status) continue;
       const prev = m.act.status;
       m.act.status = status;
+      const newLimit = status !== 'running' && !m.limited && hitLimit(tail);
+      if (status === 'running') { m.limited = false; m.resumeAt = undefined; } else if (newLimit) m.limited = true;
       onAgentStatus(id, m, prev, status);
       changed = true;
       if (m.sender.isDestroyed()) continue;
       m.sender.send('pty:status', { id, status });
       // Once per stop: the agent ran out of its plan's usage, so the UI can offer another agent.
-      if (status === 'running') m.limited = false;
-      else if (!m.limited && hitLimit(tail)) {
-        m.limited = true;
-        m.sender.send('pty:limit', { id });
-      }
+      if (newLimit) m.sender.send('pty:limit', { id });
     }
     if (changed) updateLiveActivity();
   }, 1000);
@@ -241,6 +240,34 @@ function updateLiveActivity() {
   if (targets.length) sendActivity(targets, state, state.needsYou + state.working === 0).then(forgetActivityTokens).catch(() => {});
 }
 
+// Plan usage close to its limit: tell the phones once (the window shows its own notification, App.tsx).
+const nearWarned = new Set<string>();
+setInterval(() => {
+  if (!remoteOn()) return;
+  const open = [...ptyMeta.entries()].filter(([id]) => ptySessions.has(id)).map(([, m]) => m.agent);
+  for (const q of newlyNear(agentQuotas(), open, nearWarned)) pushToPhones({ title: agentById(q.agent).name, body: `${q.used}% of the plan limit used.` });
+}, 60_000);
+
+// Types a message into a tab and submits it. Enter goes separately, or a TUI takes it as part of the paste.
+function typeInto(id: string, text: string) {
+  const m = ptyMeta.get(id), p = ptySessions.get(id);
+  if (!m || !p) return;
+  m.act.lastInput = Date.now();
+  p.write(pasteText(m.buf, text, !!m.agent));
+  setTimeout(() => { if (ptySessions.get(id) === p) p.write('\r'); }, 150);
+}
+
+// "Resume when the limit resets": checked by the one-second status loop, so it also fires after the computer slept.
+function resumeTab(id: string) {
+  const m = ptyMeta.get(id), p = ptySessions.get(id);
+  if (!m || !p) return;
+  m.resumeAt = undefined;
+  if (!m.limited) return;
+  // Claude Code can show a menu at the limit. Esc closes it, so Enter can't pick an option (e.g. an upgrade).
+  p.write('\x1b');
+  setTimeout(() => { if (ptySessions.get(id) === p) typeInto(id, 'continue'); }, 500);
+}
+
 // Agent queue: tasks lined up per tab, sent one by one each time the agent goes idle after working.
 function runNextQueued(id: string) {
   const m = ptyMeta.get(id), p = ptySessions.get(id);
@@ -249,13 +276,12 @@ function runNextQueued(id: string) {
   m.queueBusy = undefined;
   const text = m.queue?.shift();
   if (!text) return;
-  m.act.lastInput = Date.now();
-  p.write(pasteText(m.buf, text, !!m.agent));
-  setTimeout(() => { if (ptySessions.get(id) === p) p.write('\r'); }, 150);
+  typeInto(id, text);
   // Busy until the agent works and goes idle again (onAgentStatus); a task so short it never looked busy is
   // let through after 10 s of idleness.
   const check = () => {
     if (ptyMeta.get(id) !== m) return;
+    if (m.limited) { m.queueBusy = undefined; return; } // the rest waits until the agent works again
     if (m.act.status === 'idle') runNextQueued(id); else m.queueBusy = setTimeout(check, 10_000);
   };
   m.queueBusy = setTimeout(check, 10_000);
@@ -357,7 +383,9 @@ const DEBUG = !!process.env.PILOTHOUSE_DEBUG;
 function onAgentStatus(id: string, m: { cwd: string; buf: string; act: Activity }, prev: PtyStatus, status: PtyStatus) {
   if (DEBUG) console.log(`[status] ${path.basename(m.cwd)} ${prev} → ${status} remote=${remoteOn()} targets=${remoteOn() ? pushTargets().length : 0}`);
   // Queue: the agent finished a task and more are lined up, so the next one goes in instead of a "finished" ping.
-  if (status === 'idle' && prev === 'running' && m.act.lastInput && (ptyMeta.get(id)?.queue?.length ?? 0) > 0) return runNextQueued(id);
+  // Out of quota, the queue waits: sending the rest would only burn it on error messages.
+  const limited = !!ptyMeta.get(id)?.limited;
+  if (status === 'idle' && prev === 'running' && !limited && m.act.lastInput && (ptyMeta.get(id)?.queue?.length ?? 0) > 0) return runNextQueued(id);
   if (status !== 'waiting' && !(status === 'idle' && prev === 'running')) return;
   const v = sessionView({ id, cwd: m.cwd, status, buf: m.buf }, storage.listStoredProjects());
   if (status === 'waiting') {
@@ -371,9 +399,6 @@ function onAgentStatus(id: string, m: { cwd: string; buf: string; act: Activity 
   }
   // A tab that never got a message only replayed its startup (a resumed session): nothing finished for you.
   if (status === 'idle' && !m.act.lastInput) return;
-  const targets = remoteOn() ? pushTargets() : [];
-  const webTargets = remoteOn() ? webPushTargets() : [];
-  if (!targets.length && !webTargets.length) return;
   const deny = v.choices.find(c => isRefusal(c.label)) || v.choices[v.choices.length - 1];
   const msg = status === 'waiting'
     ? {
@@ -382,9 +407,15 @@ function onAgentStatus(id: string, m: { cwd: string; buf: string; act: Activity 
         category: v.choices.length >= 2 ? (v.risk === 'danger' ? 'APPROVAL_RISKY' : 'APPROVAL') : undefined,
         data: { sid: id, sig: v.sig, approve: v.choices[0]?.key, deny: deny?.key }
       }
-    : { title: v.project, body: 'Finished. Your turn.', data: { sid: id } };
+    : { title: v.project, body: limited ? 'Usage limit reached.' : 'Finished. Your turn.', data: { sid: id } };
+  pushToPhones(msg);
+}
+
+function pushToPhones(msg: PushMessage) {
+  if (!remoteOn()) return;
   if (DEBUG) console.log(`[push] ${msg.title}: ${msg.body}`);
-  sendPush(targets, msg).then(forgetPushTokens).catch((err) => console.error('Push failed:', err.message));
+  const targets = pushTargets(), webTargets = webPushTargets();
+  if (targets.length) sendPush(targets, msg).then(forgetPushTokens).catch((err) => console.error('Push failed:', err.message));
   if (webTargets.length) sendWebPush(vapidKeys(), webTargets, msg).then(forgetWebPush).catch((err) => console.error('Web push failed:', err.message));
 }
 
@@ -697,6 +728,27 @@ function registerIpcHandlers() {
     const items = parseCheck(out);
     return items.length ? { items } : { error: out.slice(0, 300) };
   });
+  // Opt-in (Settings → Second-agent review), and only when pressed: another agent reads the changes, read-only.
+  ipcMain.handle('tab:review', async (_e, id: string, reviewer: string): Promise<{ text?: string; error?: string }> => {
+    const m = ptyMeta.get(id);
+    if (!m || !DEBATE_AGENTS.includes(reviewer)) return { error: 'Unknown tab or agent' };
+    const bin = await headlessBin(reviewer);
+    if (!bin) return { error: `${agentById(reviewer).name} is not installed` };
+    const changes = await changesOf(m.cwd);
+    if (!changes.trim()) return { error: 'No changes to review (not a git repository, or nothing in it yet)' };
+    const f = tabLog(id);
+    const prompt = reviewPrompt(agentById(m.agent).name, (f && lastTurn(f)?.request) || '', changes);
+    const text = await askAgent(bin, reviewer, prompt, m.cwd, headlessEnv([bin]), () => {});
+    return noAnswer(text) ? { error: text } : { text };
+  });
+  // Sends "continue" once the agent's plan limit resets; resolves to that time, or null when off or unknown.
+  ipcMain.handle('tab:resume', (_e, id: string, on: boolean): number | null => {
+    const m = ptyMeta.get(id);
+    if (!m) return null;
+    const reset = on ? agentQuotas().find((q) => q.agent === m.agent)?.resetsAt : undefined;
+    m.resumeAt = reset && (reset > Date.now() ? reset + 30_000 : Date.now()); // 30 s of room for clock differences
+    return m.resumeAt ?? null;
+  });
   ipcMain.handle('debate:stop', (_e, projectPath: string) => stopDebate(projectPath));
 
   ipcMain.handle('agents:quotas', () => agentQuotas());
@@ -837,11 +889,7 @@ function registerIpcHandlers() {
   };
   // Typing a whole message into a tab: line breaks survive (bracketed paste) and Enter submits it once.
   ipcMain.handle('pty:paste', async (_e, id: string, text: string) => {
-    const m = ptyMeta.get(id), p = ptySessions.get(id);
-    if (!m || !p || !String(text ?? '').trim()) return;
-    m.act.lastInput = Date.now();
-    p.write(pasteText(m.buf, String(text), !!m.agent));
-    setTimeout(() => { if (ptySessions.get(id) === p) p.write('\r'); }, 150);
+    if (String(text ?? '').trim()) typeInto(id, String(text));
   });
   ipcMain.handle('queue:get', async (_e, id: string) => ptyMeta.get(id)?.queue ?? []);
   // Adding to an idle agent starts right away; otherwise it waits its turn.
