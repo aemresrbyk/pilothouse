@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Inbox, X, Cpu, ArrowRight, Square, CornerDownLeft, Check, AlertTriangle, ListChecks } from 'lucide-react';
-import { ProjectItem, TabSession, TabState, InboxEvent, AGENTS, LastTurn, TurnCheck } from '../types';
+import { ProjectItem, TabSession, TabState, InboxEvent, AgentQuota, NEAR_LIMIT, AGENTS, LastTurn, TurnCheck } from '../types';
 import { ThemeConfig } from '../theme';
 import { parseChoices, Choice } from '../utils/inbox';
 
@@ -10,6 +10,7 @@ interface InboxPanelProps {
   tabs: TabSession[];
   projects: ProjectItem[];
   tabStatus: Record<string, TabState>;
+  quotas: AgentQuota[];
   events: InboxEvent[];
   awaySince: number | null; // set when the panel opened by itself after you were away
   onGoToTab: (tabId: string) => void;
@@ -23,6 +24,7 @@ const AMBER = '#f59e0b';
 const GREEN = '#22c55e';
 const KIND = {
   limit: { color: '#a855f7', label: 'Limit reached' },
+  near: { color: '#a855f7', label: 'Close to its limit' },
   waiting: { color: AMBER, label: 'Needs you' },
   failed: { color: RED, label: 'Failed' },
   finished: { color: GREEN, label: 'Finished' }
@@ -32,7 +34,7 @@ const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit
 
 // One column for everything the agents ask you, what failed, and what each tab is using.
 export const InboxPanel: React.FC<InboxPanelProps> = ({
-  isOpen, onClose, tabs, projects, tabStatus, events, awaySince, onGoToTab, onStopTab, onHandoff, themeConfig: t
+  isOpen, onClose, tabs, projects, tabStatus, quotas, events, awaySince, onGoToTab, onStopTab, onHandoff, themeConfig: t
 }) => {
   const [view, setView] = useState<'inbox' | 'resources'>('inbox');
   const [choices, setChoices] = useState<Record<string, Choice[]>>({});
@@ -54,6 +56,10 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
   const limited = tabs.filter((x) => tabStatus[x.id]?.limit);
   const finished = tabs.filter((x) => tabStatus[x.id]?.unseen && tabStatus[x.id]?.status === 'idle' && tabStatus[x.id]?.failed === undefined && !tabStatus[x.id]?.limit);
   const agentOf = (tab: TabSession) => projects.find((p) => p.id === tab.projectId)?.agent || 'claude';
+  const quotaOf = (agentId: string) => quotas.find((q) => q.agent === agentId);
+  // Only tabs at rest: a hand-off restarts the tab, so never suggest it in the middle of a task.
+  const near = tabs.filter((x) => !x.initialCommand && (tabStatus[x.id]?.status ?? 'idle') === 'idle' && !tabStatus[x.id]?.limit && tabStatus[x.id]?.failed === undefined
+    && (quotaOf(agentOf(x))?.used ?? 0) >= NEAR_LIMIT);
 
   // Read each waiting prompt's options from the terminal.
   const waitingKey = waiting.map((x) => x.id).join(',');
@@ -191,6 +197,18 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
     );
   };
 
+  const handoffButtons = (tab: TabSession) => (
+    <div className="flex flex-wrap gap-1.5">
+      {AGENTS.filter((a) => a.id !== agentOf(tab)).map((a) => (
+        <button key={a.id} onClick={() => onHandoff(tab.id, a.id)} className="px-2 py-1 rounded border text-xs hover:opacity-80"
+          style={{ borderColor: t.border, color: t.textPrimary, backgroundColor: t.bgCard }}>
+          Continue with {a.name}
+          {quotaOf(a.id) && <span title="Plan limit used" style={{ color: t.textMuted }}> {quotaOf(a.id)!.used}%</span>}
+        </button>
+      ))}
+    </div>
+  );
+
   const inbox = (
     <div className="flex flex-col gap-2">
       {awaySince && (
@@ -203,14 +221,7 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
           <span className="text-xs" style={{ color: t.textSecondary }}>
             Continue with another agent. It gets the conversation, the changed files and the project memory.
           </span>
-          <div className="flex flex-wrap gap-1.5">
-            {AGENTS.filter((a) => a.id !== agentOf(tab)).map((a) => (
-              <button key={a.id} onClick={() => onHandoff(tab.id, a.id)} className="px-2 py-1 rounded border text-xs hover:opacity-80"
-                style={{ borderColor: t.border, color: t.textPrimary, backgroundColor: t.bgCard }}>
-                Continue with {a.name}
-              </button>
-            ))}
-          </div>
+          {handoffButtons(tab)}
         </div>
       )))}
       {waiting.map((tab) => card(tab, 'waiting', (
@@ -239,7 +250,19 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
           </button>
         </form>
       </>)))}
-      {!limited.length && !waiting.length && !failed.length && !finished.length && (
+      {near.map((tab) => {
+        const q = quotaOf(agentOf(tab))!;
+        return card(tab, 'near', (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs" style={{ color: t.textSecondary }}>
+              <span>Plan limit used</span><span>: {q.used}%</span>
+              {q.resetsAt && <> · <span>Resets</span> <span data-no-i18n>{new Date(q.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span></>}
+            </span>
+            {handoffButtons(tab)}
+          </div>
+        ));
+      })}
+      {!limited.length && !waiting.length && !failed.length && !finished.length && !near.length && (
         <p className="text-xs py-6 text-center" style={{ color: t.textMuted }}>Nothing needs you right now.</p>
       )}
       {events.length > 0 && (

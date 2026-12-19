@@ -1,6 +1,6 @@
 import type { SetupProject } from '../electron/setup';
 import type { AgentOptions } from '../electron/agentOptions';
-import { ProjectItem, AppSettings, TerminalOption, FileItem, ClaudeSession, RunCommand, MemoryFile, PtyStatus, TranscriptMessage, HistoryHit, RemoteInfo } from './types';
+import { AgentQuota, ProjectItem, AppSettings, TerminalOption, FileItem, ClaudeSession, RunCommand, MemoryFile, PtyStatus, TranscriptMessage, HistoryHit, RemoteInfo } from './types';
 
 declare module '*.css';
 declare module '*.svg' {
@@ -55,6 +55,7 @@ declare global {
       ptyKill: (id: string) => Promise<void>;
       onPtyStatus: (callback: (info: { id: string; status: PtyStatus }) => void) => () => void;
       onPtyFailed: (callback: (info: { id: string; code: number }) => void) => () => void;
+      agentQuotas: () => Promise<AgentQuota[]>;
       ptyResources: () => Promise<{ id: string; cpu: number; memMB: number }[]>;
       onPtyLimit: (callback: (info: { id: string }) => void) => () => void;
       writeHandoff: (projectPath: string, fromAgent: string, sessionFile?: string) => Promise<{ path?: string; error?: string }>;

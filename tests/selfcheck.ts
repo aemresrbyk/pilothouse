@@ -56,7 +56,7 @@ import { parseClaudeEfforts, parseCodexModels, parseOpencodeModels, parseAgyMode
   ]));
   assert.deepStrictEqual(codex, [{ id: 'gpt-6-luna', label: 'GPT-6 Luna', efforts: ['low', 'ultra'], defaultEffort: 'medium' }]);
   assert.deepStrictEqual(parseCodexModels('not json'), []);
-  assert.deepStrictEqual(parseOpencodeModels('opencode/big-pickle\nanthropic/claude-haiku-4-5\nWarning: x\n').map((m) => m.id), ['opencode/big-pickle', 'anthropic/claude-haiku-4-5']);
+  assert.deepStrictEqual(parseOpencodeModels('opencode/big-pickle\nanthropic/claude-haiku-4-5\nopenrouter/anthropic/claude-sonnet-5.5\nWarning: x\nsee https://x.y/z\n').map((m) => m.id), ['opencode/big-pickle', 'anthropic/claude-haiku-4-5', 'openrouter/anthropic/claude-sonnet-5.5']);
   const cmd = (id: string, model?: string, effort?: string) => buildAgentCommand(agentById(id), id, [], undefined, undefined, { model, effort });
   assert.equal(cmd('claude', 'sonnet', 'low'), 'claude --model sonnet --effort low');
   assert.equal(cmd('codex', 'gpt-6-luna', 'high'), 'codex -m gpt-6-luna -c model_reasoning_effort=high');
@@ -765,6 +765,9 @@ if (bin && hasModel()) {
   const xu = u.codexUsage(codexHome)!;
   assert.deepStrictEqual(xu.windows.map(w => [w.label, w.usedPercent]), [['5 hours', 5], ['week', 62]]);
   assert.equal(xu.plan, 'plus');
+  // The fullest window counts; an agent without data is left out.
+  assert.deepStrictEqual(u.agentQuotas(cu, xu).map(q => [q.agent, q.used]), [['claude', 42], ['codex', 62]]);
+  assert.deepStrictEqual(u.agentQuotas(null, xu).map(q => q.agent), ['codex']);
   assert.equal(u.codexUsage(fs.mkdtempSync(path.join(os.tmpdir(), 'ph-nocodex-'))), null);
 
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-todo-'));

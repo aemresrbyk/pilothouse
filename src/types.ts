@@ -193,6 +193,14 @@ export interface TabState {
 }
 
 // One line of the Inbox activity log.
+// How much of an agent's plan is used (its fullest window). From this share on, the Inbox suggests a hand-off.
+export interface AgentQuota {
+  agent: string;
+  used: number; // percent
+  resetsAt?: number;
+}
+export const NEAR_LIMIT = 85;
+
 export interface InboxEvent {
   tabId: string;
   kind: 'waiting' | 'finished' | 'failed' | 'limit';

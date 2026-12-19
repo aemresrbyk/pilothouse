@@ -54,9 +54,9 @@ export function parseAgyEfforts(help: string): string[] {
   return m ? m[1].split('|').filter(Boolean) : [];
 }
 
-// `opencode models`: one provider/model per line.
+// `opencode models`: one provider/model per line; the model part can hold slashes too (openrouter/anthropic/…).
 export const parseOpencodeModels = (out: string): ModelOption[] =>
-  out.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^[\w.-]+\/[\w.:@-]+$/.test(l)).map((id) => ({ id, label: id }));
+  out.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^[\w.-]+(\/[\w.:@~-]+)+$/.test(l)).map((id) => ({ id, label: id }));
 
 // shortcut: Claude and Gemini have no "list my models" command, so their documented aliases are used; the account
 // decides which real model an alias means. Upgrade if either CLI adds a model list.

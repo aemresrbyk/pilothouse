@@ -11,6 +11,12 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-ui-'));
 const project = path.join(home, 'demo-project');
 fs.mkdirSync(project);
 fs.writeFileSync(path.join(project, 'README.md'), '# demo\n');
+// Claude's plan usage as its status line hook saves it: 91% used, so the Inbox should suggest a hand-off.
+fs.mkdirSync(path.join(home, '.pilothouse'));
+fs.writeFileSync(path.join(home, '.pilothouse', 'claude-status.json'), JSON.stringify({ rate_limits: { five_hour: { used_percentage: 91, resets_at: 4102444800 } } }));
+// A stand-in agent that prints one line and waits, so the test never starts a real CLI (~/.local/bin is first on a tab's PATH).
+fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+fs.writeFileSync(path.join(home, '.local', 'bin', 'claude'), '#!/bin/sh\necho ready\nexec cat\n', { mode: 0o755 });
 const port = 9500 + Math.floor(Math.random() * 400);
 const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: home, USERPROFILE: home };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -105,6 +111,13 @@ await step('agent + model picker under the terminal switches agent', async () =>
   if (process.env.UI_SHOT) fs.writeFileSync(process.env.UI_SHOT, Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
   const back = await pick('claude|');
   if (r.value !== 'codex|' || back.value !== 'claude|' || r.groups < 3 || !r.below) throw new Error(JSON.stringify({ r, back }));
+});
+
+await step('inbox suggests a hand-off near the plan limit', async () => {
+  await run(`${H} btn(/Inbox/i).click(); return true;`);
+  await waitFor('near-limit card', `const x = document.body.innerText; return x.includes('Close to its limit') && x.includes('91%') && x.includes('Continue with Codex')`);
+  if (process.env.UI_SHOT) fs.writeFileSync(process.env.UI_SHOT.replace('.png', '-inbox.png'), Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
+  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return true;`);
 });
 
 await step('drafts → debate panel', async () => {
