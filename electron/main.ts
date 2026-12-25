@@ -20,12 +20,12 @@ import { writeHandoff } from './handoff';
 import { detectAgents, scanProjects, findAgentBinary } from './setup';
 import { runDebate, askAgent, DEBATE_AGENTS, parseCheck, changesOf, reviewPrompt, noAnswer } from './debate';
 import type { ChildProcess } from 'child_process';
-import { agentOptions } from './agentOptions';
+import { agentOptions, agentLister } from './agentOptions';
 import { agentUpdate, withNewestModel } from './newest';
 import { geminiKeyStatus, setGeminiApiKey } from './geminiKey';
 import { processUsage } from './resources';
 import { whisperBinary, hasModel, downloadModel, transcribe, speak, stopSpeaking, MODEL_BYTES } from './voice';
-import { ProjectItem, AppSettings, ClaudeSession, PtyStatus, agentById, newlyNear, agentBinary, buildAgentCommand } from '../src/types';
+import { ProjectItem, AppSettings, ClaudeSession, PtyStatus, AGENTS, agentById, newlyNear, agentBinary, buildAgentCommand } from '../src/types';
 
 // The built directory structure
 process.env.DIST = path.join(__dirname, '../dist');
@@ -64,15 +64,18 @@ function focusWindow() {
   win?.focus();
 }
 
-function openTabViaRenderer(projectId: string, command?: string): Promise<string> {
+// Asks the window to do something and waits for its one-string answer.
+function askRenderer(channel: string, req: object): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!win || win.webContents.isDestroyed()) return reject(new Error('window not ready'));
     const reqId = Math.random().toString(36).slice(2);
     const timer = setTimeout(() => { pendingOpens.delete(reqId); reject(new Error('renderer did not answer')); }, 10_000);
     pendingOpens.set(reqId, (tabId) => { clearTimeout(timer); pendingOpens.delete(reqId); resolve(tabId); });
-    win.webContents.send('control:open-tab', { reqId, projectId, command });
+    win.webContents.send(channel, { reqId, ...req });
   });
 }
+const openTabViaRenderer = (projectId: string, command?: string, choice?: { agent: string; model?: string }) =>
+  askRenderer('control:open-tab', { projectId, command, choice });
 
 // Vite dev server URL
 const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL'];
@@ -276,6 +279,18 @@ function resumeTab(id: string) {
   setTimeout(() => { if (ptySessions.get(id) === p) typeInto(id, 'continue'); }, 500);
 }
 
+const resetOf = (agent?: string) => agentQuotas().find((q) => q.agent === agent)?.resetsAt;
+// Sends "continue" once the agent's plan limit resets; returns that time, or null when off or unknown.
+function resumeAtReset(id: string, on: boolean): number | null {
+  const m = ptyMeta.get(id);
+  if (!m) return null;
+  const reset = on ? resetOf(m.agent) : undefined;
+  m.resumeAt = reset && (reset > Date.now() ? reset + 30_000 : Date.now()); // 30 s of room for clock differences
+  return m.resumeAt ?? null;
+}
+
+const installedAgents = agentLister(AGENTS, headlessBin);
+
 // Agent queue: tasks lined up per tab, sent one by one each time the agent goes idle after working.
 function runNextQueued(id: string) {
   const m = ptyMeta.get(id), p = ptySessions.get(id);
@@ -346,10 +361,13 @@ async function applyRemote(enabled: boolean) {
   if (!enabled) return;
   const deps: RemoteDeps = {
     listProjects: () => storage.listStoredProjects(),
-    sessions: () => [...ptyMeta.entries()].filter(([id]) => ptySessions.has(id)).map(([id, m]) => ({ id, cwd: m.cwd, status: m.act.status, buf: m.buf, agent: m.agent, limited: m.limited })),
+    sessions: () => [...ptyMeta.entries()].filter(([id]) => ptySessions.has(id)).map(([id, m]) => ({ id, cwd: m.cwd, status: m.act.status, buf: m.buf, agent: m.agent, limited: m.limited, resumeAt: m.resumeAt, resetsAt: m.limited ? resetOf(m.agent) : undefined })),
     write: (id, data) => { const p = ptySessions.get(id); const m = ptyMeta.get(id); if (!p) return false; if (m) m.act.lastInput = Date.now(); p.write(data); return true; },
     screen: screenOf,
-    openTab: (projectId) => openTabViaRenderer(projectId),
+    openTab: (projectId, choice) => openTabViaRenderer(projectId, undefined, choice),
+    agents: installedAgents,
+    handoff: async (id, agent) => { const error = await askRenderer('control:handoff', { tabId: id, agent }); return error ? { error } : { id }; },
+    resumeAtReset,
     debate: { agents: debateAgents, start: startDebate, stop: stopDebate, running: (p) => debates.has(p) },
     resume: (projectId, agentId, sessionId) => {
       const agent = agentById(agentId);
@@ -756,14 +774,7 @@ function registerIpcHandlers() {
     const text = await askAgent(bin, reviewer, prompt, m.cwd, headlessEnv([bin]), () => {});
     return noAnswer(text) ? { error: text } : { text };
   });
-  // Sends "continue" once the agent's plan limit resets; resolves to that time, or null when off or unknown.
-  ipcMain.handle('tab:resume', (_e, id: string, on: boolean): number | null => {
-    const m = ptyMeta.get(id);
-    if (!m) return null;
-    const reset = on ? agentQuotas().find((q) => q.agent === m.agent)?.resetsAt : undefined;
-    m.resumeAt = reset && (reset > Date.now() ? reset + 30_000 : Date.now()); // 30 s of room for clock differences
-    return m.resumeAt ?? null;
-  });
+  ipcMain.handle('tab:resume', (_e, id: string, on: boolean) => resumeAtReset(id, on));
   ipcMain.handle('debate:stop', (_e, projectPath: string) => stopDebate(projectPath));
 
   ipcMain.handle('agents:quotas', () => agentQuotas());

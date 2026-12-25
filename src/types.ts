@@ -39,7 +39,7 @@ export const AGENTS: AgentProfile[] = [
 ];
 
 // Agents with a read-only one-shot mode, so they can take part in a debate (electron/debate.ts).
-export const DEBATE_AGENTS = ['claude', 'codex', 'gemini', 'opencode'];
+export const DEBATE_AGENTS = ['claude', 'codex', 'antigravity', 'gemini', 'opencode'];
 
 // The agents to offer: all but the replaced ones this computer doesn't have (inUse: agents a project already runs).
 export const shownAgents = (settings: Pick<AppSettings, 'agentPaths'>, inUse: (string | undefined)[] = []): AgentProfile[] =>
@@ -298,6 +298,9 @@ export interface TabSession {
   // Set for tabs opened to run a repo command (dev server etc.) instead of Claude.
   initialCommand?: string;
 }
+
+// Opening a tab from outside the window (control API, phone). choice: switch the project to this agent and model first.
+export interface OpenTabRequest { projectId: string; command?: string; choice?: { agent: string; model?: string } }
 
 export interface LaunchPayload {
   projectId: string;

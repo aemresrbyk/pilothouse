@@ -32,6 +32,9 @@ enum Shots {
         NotificationCenter.default.post(name: debate, object: nil)
         try? await Task.sleep(for: .seconds(3))
         await snap("6-debate")
+        model.openSession = "\(Demo.id)~t2"
+        try? await Task.sleep(for: .seconds(3))
+        await snap("7-limit")
     }
 
     static let terminal = Notification.Name("shots.terminal")

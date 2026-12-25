@@ -33,6 +33,7 @@ final class Model: ObservableObject {
     @Published var projects: [Project] = []
     @Published var usage: [AgentUsage] = []
     @Published var conversations: [Conversation] = []
+    @Published var offers: [String: Offers] = [:] // by computer; none from an older Pilothouse
     @Published var error: String?
     @Published var openSession: String?
     private var lastWaiting = -1
@@ -69,6 +70,7 @@ final class Model: ObservableObject {
             p += (try? await c.projects()) ?? []
             u += (try? await c.usage()) ?? []
             cv += (try? await c.conversations()) ?? []
+            if let o = try? await c.offers() { offers[c.id] = o }
         }
         projects = p; usage = u
         conversations = cv.sorted { $0.updatedAt > $1.updatedAt }

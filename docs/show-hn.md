@@ -12,7 +12,7 @@ Show HN: Pilothouse – coding agents in tabs, approve them from your phone
 
 Hi HN, I'm Ali. I use Claude Code and Codex every day, usually several at once, and I kept missing when one was waiting for an approval.
 
-Pilothouse is an Electron app. Each project is a real terminal tab running the agent CLI you choose (Claude Code, Codex, Gemini CLI, Antigravity, opencode) with your own flags. It notices approval prompts and puts them in one inbox. Commands like rm -rf or a force-push need a second confirmation.
+Pilothouse is an Electron app. Each project is a real terminal tab running the agent CLI you choose (Claude Code, Codex, Antigravity, opencode) with your own flags. It notices approval prompts and puts them in one inbox. Commands like rm -rf or a force-push need a second confirmation.
 
 For the phone part, the desktop app joins a room on a small Cloudflare Worker relay. The phone or a browser pairs once with a QR code and a security code you confirm on the computer. Messages are end-to-end encrypted, so the relay only sees room ids and ciphertext. There's no account.
 

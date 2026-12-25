@@ -4,12 +4,16 @@ import Foundation
 
 enum Demo {
     static let id = "demo"
+    static var movedOn = false // the tab at its limit was handed to another agent
+    static var resuming = false
     static var answered = false // the sample approval was answered; the tab moves on to "running"
 
     static func reply(_ method: String, _ path: String) -> Data {
         let route = path.split(separator: "?").first.map(String.init) ?? path
         if method == "POST" {
             if route == "/api/choose" { answered = true }
+            if route == "/api/handoff" { movedOn = true }
+            if route == "/api/resume-at-reset" { resuming.toggle() }
             return json(["ok": true])
         }
         switch route {
@@ -19,6 +23,11 @@ enum Demo {
             ["agent": "Claude Code", "plan": "Pro", "windows": [["label": "5 hours", "usedPercent": 42], ["label": "week", "usedPercent": 18]]],
             ["agent": "Codex", "windows": [["label": "5 hours", "usedPercent": 10]]]
         ])
+        case "/api/agents": return json(["handoff": true, "resume": true, "agents": [
+            ["id": "claude", "name": "Claude Code", "models": [["id": "fable", "label": "Fable"], ["id": "opus", "label": "Opus"], ["id": "sonnet", "label": "Sonnet"]]],
+            ["id": "codex", "name": "Codex", "models": []],
+            ["id": "opencode", "name": "opencode", "models": []]
+        ]])
         case "/api/conversations": return json([
             ["key": "claude:demo1", "agent": "Claude Code", "project": "storefront", "projectId": "web", "title": "Add Apple Pay to checkout", "updatedAt": now - 120_000, "live": true],
             ["key": "codex:demo2", "agent": "Codex", "project": "billing-api", "projectId": "api", "title": "Fix rounding in invoice totals", "updatedAt": now - 3_600_000, "live": false]
@@ -47,14 +56,19 @@ enum Demo {
                 ? session("t1", "storefront", "web", "Claude Code", "running", preview: "Running the build…")
                 : session("t1", "storefront", "web", "Claude Code", "waiting", summary: "Run npm run build?", preview: "Tests pass. Shall I run the build?",
                           choices: [["key": "1", "label": "Yes"], ["key": "2", "label": "Yes, and don't ask again"], ["key": "3", "label": "No"]]),
-            session("t2", "billing-api", "api", "Codex", "running", preview: "Fixing rounding in invoice totals"),
+            movedOn
+                ? session("t2", "billing-api", "api", "Claude Code", "running", preview: "Read the hand-off. Continuing with the invoice rounding.")
+                : session("t2", "billing-api", "api", "Codex", "idle", preview: "You've hit your usage limit.", limited: true),
             session("t3", "ios-app", "ios", "opencode", "idle", preview: "Done: dark mode for the settings screen.")
         ]
     }
     private static func session(_ id: String, _ project: String, _ pid: String, _ agent: String, _ status: String,
-                                summary: String = "", preview: String, choices: [[String: String]] = []) -> [String: Any] {
-        ["id": id, "project": project, "projectId": pid, "agent": agent, "status": status, "tail": preview, "choices": choices,
-         "risk": "normal", "sig": "demo", "summary": summary.isEmpty ? preview : summary, "preview": preview]
+                                summary: String = "", preview: String, choices: [[String: String]] = [], limited: Bool = false) -> [String: Any] {
+        var s: [String: Any] = ["id": id, "project": project, "projectId": pid, "agent": agent, "status": status, "tail": preview, "choices": choices,
+         "risk": "normal", "sig": "demo", "summary": summary.isEmpty ? preview : summary, "preview": preview,
+         "agentId": ["Claude Code": "claude", "Codex": "codex"][agent] ?? "opencode", "limited": limited]
+        if limited { s["resetsAt"] = now + 5_400_000; if resuming { s["resumeAt"] = now + 5_430_000 } }
+        return s
     }
     private static var screen: [[[Any]]] {
         let lime = "#c8ff2e", dim = "#8a8f98"

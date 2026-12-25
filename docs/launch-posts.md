@@ -10,7 +10,7 @@ Attach the video (docs/media/producthunt/video.mp4) or the hero image.
 
 > I launched Pilothouse on Product Hunt today.
 >
-> It's a free, open-source desktop app for running coding agents side by side: Claude Code, Codex, Gemini CLI, Antigravity, opencode. Their approval prompts land in one inbox, and you can answer them from your phone.
+> It's a free, open-source desktop app for running coding agents side by side: Claude Code, Codex, Antigravity, opencode. Their approval prompts land in one inbox, and you can answer them from your phone.
 >
 > I'd love your feedback: https://www.producthunt.com/posts/pilothouse
 
@@ -67,7 +67,7 @@ Read the subreddit rules the same day before posting. Post once, answer every co
 
 > I use Claude Code and Codex every day, usually a few at once in different projects, and I kept missing when one of them was waiting for an approval. So I built Pilothouse.
 >
-> - each project is a real terminal tab running the agent CLI you pick (Claude Code, Codex, Gemini CLI, Antigravity, opencode) with your own flags
+> - each project is a real terminal tab running the agent CLI you pick (Claude Code, Codex, Antigravity, opencode) with your own flags
 > - every approval prompt from every agent shows up in one inbox; rm -rf, force-push and similar need a second confirmation
 > - you can answer from an iPhone app or any browser after pairing with a QR code; messages are end-to-end encrypted, the relay only sees ciphertext
 > - when one agent hits its usage limit, you can hand the work to another with the context
