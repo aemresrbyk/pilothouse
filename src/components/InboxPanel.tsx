@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Inbox, X, Cpu, ArrowRight, Square, CornerDownLeft, Check, Clock, AlertTriangle, ListChecks } from 'lucide-react';
-import { ProjectItem, TabSession, TabState, InboxEvent, AgentQuota, NEAR_LIMIT, AGENTS, LastTurn, TurnCheck } from '../types';
+import { AgentProfile, ProjectItem, TabSession, TabState, InboxEvent, AgentQuota, NEAR_LIMIT, AGENTS, LastTurn, TurnCheck } from '../types';
 import { ThemeConfig } from '../theme';
 import { parseChoices, Choice } from '../utils/inbox';
 
@@ -11,6 +11,7 @@ interface InboxPanelProps {
   projects: ProjectItem[];
   tabStatus: Record<string, TabState>;
   quotas: AgentQuota[];
+  agents: AgentProfile[]; // the agents to offer for a hand-off
   secondReview: boolean; // Settings → Second-agent review
   events: InboxEvent[];
   awaySince: number | null; // set when the panel opened by itself after you were away
@@ -35,7 +36,7 @@ const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit
 
 // One column for everything the agents ask you, what failed, and what each tab is using.
 export const InboxPanel: React.FC<InboxPanelProps> = ({
-  isOpen, onClose, tabs, projects, tabStatus, quotas, secondReview, events, awaySince, onGoToTab, onStopTab, onHandoff, themeConfig: t
+  isOpen, onClose, tabs, projects, tabStatus, quotas, agents, secondReview, events, awaySince, onGoToTab, onStopTab, onHandoff, themeConfig: t
 }) => {
   const [view, setView] = useState<'inbox' | 'resources'>('inbox');
   const [choices, setChoices] = useState<Record<string, Choice[]>>({});
@@ -274,7 +275,7 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
 
   const handoffButtons = (tab: TabSession) => (
     <div className="flex flex-wrap gap-1.5">
-      {AGENTS.filter((a) => a.id !== agentOf(tab)).map((a) => (
+      {agents.filter((a) => a.id !== agentOf(tab)).map((a) => (
         <button key={a.id} onClick={() => onHandoff(tab.id, a.id)} className="px-2 py-1 rounded border text-xs hover:opacity-80"
           style={{ borderColor: t.border, color: t.textPrimary, backgroundColor: t.bgCard }}>
           Continue with {a.name}

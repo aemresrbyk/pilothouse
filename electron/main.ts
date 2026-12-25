@@ -21,6 +21,7 @@ import { detectAgents, scanProjects, findAgentBinary } from './setup';
 import { runDebate, askAgent, DEBATE_AGENTS, parseCheck, changesOf, reviewPrompt, noAnswer } from './debate';
 import type { ChildProcess } from 'child_process';
 import { agentOptions } from './agentOptions';
+import { agentUpdate, withNewestModel } from './newest';
 import { geminiKeyStatus, setGeminiApiKey } from './geminiKey';
 import { processUsage } from './resources';
 import { whisperBinary, hasModel, downloadModel, transcribe, speak, stopSpeaking, MODEL_BYTES } from './voice';
@@ -209,6 +210,13 @@ app.whenReady().then(() => {
     }
     if (changed) updateLiveActivity();
   }, 1000);
+  // Gemini CLI is offered only where it is installed, so look for it once per start (it may come or go).
+  const known = storage.getSettings().agentPaths?.gemini;
+  if (!known || !fs.existsSync(known)) findAgentBinary('gemini').then((found) => {
+    if ((found || undefined) === known) return;
+    const { gemini: _gone, ...others } = storage.getSettings().agentPaths || {};
+    win?.webContents.send('settings:changed', storage.updateSettings({ agentPaths: found ? { ...others, gemini: found } : others }));
+  }).catch(() => {});
   if (app.isPackaged) {
     // Downloads from GitHub Releases, notifies, installs on quit. macOS only applies signed updates.
     const check = () => autoUpdater.checkForUpdatesAndNotify().catch((err) => console.error('Update check failed:', err.message));
@@ -471,6 +479,13 @@ function registerIpcHandlers() {
 
   ipcMain.handle('agent:options', async (_e, agentId: string) =>
     agentOptions(agentId, agentBinary(agentById(agentId), storage.getSettings())));
+
+  // Set when the agent's CLI is behind its newest release (new models need it); null when there is nothing to do.
+  ipcMain.handle('agent:update', async (_e, agentId: string) => {
+    if (storage.getSettings().newestModels === false) return null;
+    const bin = await headlessBin(agentById(agentId).id);
+    return (bin && (await agentUpdate(agentId, bin))) || null;
+  });
 
   ipcMain.handle('setup:scan', async () => ({
     agents: await detectAgents(),
@@ -771,6 +786,10 @@ function registerIpcHandlers() {
   // Embedded Terminal PTY Handlers
   ipcMain.handle('pty:create', async (event, opts: { id: string; cwd: string; initialCommand?: string; cols?: number; rows?: number }) => {
     const { id, cwd, initialCommand, cols = 80, rows = 24 } = opts;
+    // First, while nothing has started: the rest runs without a pause, so two starts of one tab can't overlap.
+    const typed = initialCommand?.trim();
+    const wanted = typed && storage.getSettings().newestModels !== false
+      ? await withNewestModel(typed, agentOfCommand(typed), () => headlessBin(agentOfCommand(typed)!), cwd).catch(() => typed) : typed;
 
     if (ptySessions.has(id)) {
       try {
@@ -810,13 +829,13 @@ function registerIpcHandlers() {
       // characters while slow rc files were still loading); an interactive shell takes over when it exits.
       const agent = initialCommand ? agentOfCommand(initialCommand) : undefined;
       // Claude tabs get a silent status line that saves plan usage for the phone (see usage.ts).
-      const cmd = agent === 'claude' && !isWin ? withClaudeStatus(initialCommand!.trim()) : initialCommand?.trim();
+      const cmd = agent === 'claude' && !isWin ? withClaudeStatus(wanted!) : wanted;
       // Exit code 127 = command not found; usually means Claude Code isn't installed (fish has no $?, so it gets no hint).
       // Any other non-zero exit is reported with an invisible OSC 7777 marker, so the Inbox can list the tab as failed.
       // shortcut: POSIX shells only (not fish, not Windows cmd/PowerShell, which get the command typed in); add a
       // PowerShell `if (-not $?)` variant if Windows users need failure tracking.
       const hint = path.basename(shell) === 'fish' ? '' :
-        `; __ph=$?; [ $__ph -eq 127 ] && printf '\\n\\033[33mCommand not found. Install the agent CLI, e.g.\\n  Claude Code: npm install -g @anthropic-ai/claude-code\\n  Codex:       npm install -g @openai/codex\\n  Gemini CLI:  npm install -g @google/gemini-cli\\nor set its path in Pilothouse Settings.\\033[0m\\n\\n'; [ $__ph -ne 0 ] && printf '\\033]7777;exit;%s\\007' $__ph`;
+        `; __ph=$?; [ $__ph -eq 127 ] && printf '\\n\\033[33mCommand not found. Install the agent CLI, e.g.\\n  Claude Code: npm install -g @anthropic-ai/claude-code\\n  Codex:       npm install -g @openai/codex\\n  Antigravity: https://antigravity.google\\nor set its path in Pilothouse Settings.\\033[0m\\n\\n'; [ $__ph -ne 0 ] && printf '\\033]7777;exit;%s\\007' $__ph`;
       const args = isWin ? [] : cmd ? ['-l', '-i', '-c', `${cmd}${hint}; exec "${shell}" -l`] : ['-l'];
       const ptyProcess = pty.spawn(shell, args, {
         name: 'xterm-256color',

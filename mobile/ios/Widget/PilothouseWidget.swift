@@ -13,7 +13,7 @@ struct Entry: TimelineEntry {
     static let sample = Entry(date: .now, sessions: [
         Session(sid: "1", project: "pilothouse", projectId: "", agent: "Claude Code", status: "waiting", tail: "", choices: [], risk: "normal", sig: "", summary: "Bash(npm test)", preview: ""),
         Session(sid: "2", project: "api-server", projectId: "", agent: "Codex", status: "running", tail: "", choices: [], risk: "normal", sig: "", summary: "", preview: ""),
-        Session(sid: "3", project: "landing", projectId: "", agent: "Gemini CLI", status: "idle", tail: "", choices: [], risk: "normal", sig: "", summary: "", preview: "")
+        Session(sid: "3", project: "landing", projectId: "", agent: "Antigravity", status: "idle", tail: "", choices: [], risk: "normal", sig: "", summary: "", preview: "")
     ], note: nil)
 }
 

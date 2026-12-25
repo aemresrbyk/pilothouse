@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Settings, Terminal, Code2, Sliders, Check, Palette } from 'lucide-react';
 import QRCode from 'qrcode';
 import { UI_LANGUAGES } from '../i18n';
-import { AppSettings, TerminalOption, AppTheme, isDangerFlag, DEFAULT_QUICK_COMMANDS, AGENTS, agentFlagPresets, RemoteInfo } from '../types';
+import { AppSettings, TerminalOption, AppTheme, isDangerFlag, DEFAULT_QUICK_COMMANDS, AGENTS, shownAgents, agentFlagPresets, RemoteInfo } from '../types';
 import { THEMES, themeOrDefault } from '../theme';
 import { playClickSound } from '../utils/audio';
 
@@ -203,6 +203,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
+  const agents = shownAgents(settings, [settings.defaultAgent]);
   if (!isOpen) return null;
 
   const handleSave = () => {
@@ -399,11 +400,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => setFormData({ ...formData, defaultAgent: e.target.value, defaultFlags: [] })}
                 className="bg-[#10131c] border border-[#1b2233] text-xs text-zinc-200 rounded px-1.5 py-1 outline-none"
               >
-                {AGENTS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
             <div className="flex gap-1 mb-1.5">
-              {AGENTS.map((a) => (
+              {agents.map((a) => (
                 <button
                   key={a.id}
                   type="button"
@@ -566,7 +567,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          <GeminiKeyField />
+          {agents.some((a) => a.id === 'gemini') && <GeminiKeyField />}
 
           {/* Notifications */}
           <label className="flex items-start gap-2 cursor-pointer select-none">
@@ -580,6 +581,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="text-xs text-zinc-300 block">Notifications</span>
               <span className="text-[10px] text-zinc-600">
                 Notify when an agent in a background tab finishes or asks for approval.
+              </span>
+            </span>
+          </label>
+
+          {/* Newest models */}
+          <label className="flex items-start gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={formData.newestModels !== false}
+              onChange={(e) => setFormData({ ...formData, newestModels: e.target.checked })}
+              className="mt-0.5 w-3.5 h-3.5 rounded bg-zinc-900 border-[#2a344a] accent-[#C8FF2E] cursor-pointer"
+            />
+            <span>
+              <span className="text-xs text-zinc-300 block">Always the newest models</span>
+              <span className="text-[10px] text-zinc-600">
+                Opens Claude Code and Codex on the newest version of the model you use, and says when one of them needs an update for it.
               </span>
             </span>
           </label>

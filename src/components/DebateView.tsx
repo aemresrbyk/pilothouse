@@ -59,7 +59,7 @@ export const DebateView: React.FC<{
         style={{ backgroundColor: t.bgMain, borderColor: t.border, color: t.textPrimary }}
       />
       <div className="flex flex-wrap gap-1" role="group" aria-label="Agents in the debate">
-        {AGENTS.filter((a) => DEBATE_AGENTS.includes(a.id)).map((a) => {
+        {AGENTS.filter((a) => DEBATE_AGENTS.includes(a.id) && (!a.legacy || installed?.includes(a.id))).map((a) => {
           const on = picked.includes(a.id);
           return (
             <button key={a.id} disabled={running} aria-pressed={on} title={installed && !installed.includes(a.id) ? `${a.name} is not installed on this computer` : undefined}

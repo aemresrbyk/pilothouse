@@ -1,5 +1,6 @@
 import type { SetupProject } from '../electron/setup';
 import type { AgentOptions } from '../electron/agentOptions';
+import type { AgentUpdate } from '../electron/newest';
 import { AgentQuota, ProjectItem, AppSettings, TerminalOption, FileItem, ClaudeSession, RunCommand, MemoryFile, PtyStatus, TranscriptMessage, HistoryHit, RemoteInfo } from './types';
 
 declare module '*.css';
@@ -69,6 +70,7 @@ declare global {
       tabResume: (tabId: string, on: boolean) => Promise<number | null>;
       onDebateUpdate: (callback: (u: { projectPath: string; markdown?: string; done?: boolean; error?: string }) => void) => () => void;
       agentOptions: (agentId: string) => Promise<AgentOptions>;
+      agentUpdate: (agentId: string) => Promise<AgentUpdate | null>;
       geminiKeyStatus: () => Promise<{ hasKey: boolean; last4?: string }>;
       setGeminiKey: (key: string) => Promise<{ ok?: true; error?: string }>;
       remoteInfo: () => Promise<RemoteInfo>;

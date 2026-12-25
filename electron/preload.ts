@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { SetupProject } from './setup';
 import type { AgentOptions } from './agentOptions';
+import type { AgentUpdate } from './newest';
 import { AgentQuota, ProjectItem, AppSettings, TerminalOption, FileItem, ClaudeSession, RunCommand, MemoryFile, PtyStatus, TranscriptMessage, HistoryHit, RemoteInfo, LastTurn, TurnCheck } from '../src/types';
 
 export const electronAPI = {
@@ -145,6 +146,7 @@ export const electronAPI = {
     return () => { ipcRenderer.removeListener('debate:update', listener); };
   },
   agentOptions: (agentId: string): Promise<AgentOptions> => ipcRenderer.invoke('agent:options', agentId),
+  agentUpdate: (agentId: string): Promise<AgentUpdate | null> => ipcRenderer.invoke('agent:update', agentId),
   geminiKeyStatus: (): Promise<{ hasKey: boolean; last4?: string }> => ipcRenderer.invoke('gemini:key-status'),
   setGeminiKey: (key: string): Promise<{ ok?: true; error?: string }> => ipcRenderer.invoke('gemini:set-key', key),
   remoteInfo: (): Promise<RemoteInfo> => ipcRenderer.invoke('remote:info'),

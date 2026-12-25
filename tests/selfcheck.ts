@@ -11,7 +11,7 @@ import { BRAINSTORM } from '../src/utils/conversation';
 import { Screen, paletteColor } from '../electron/screen';
 import { Endpointer } from '../src/utils/voice';
 import { pcmToWav, cleanTranscript, transcribe, whisperBinary, hasModel } from '../electron/voice';
-import { toFlagList, buildAgentCommand, agentById } from '../src/types';
+import { toFlagList, buildAgentCommand, agentById, shownAgents } from '../src/types';
 import { newActivity, noteOutput, nextStatus } from '../electron/activity';
 import { parseChoices } from '../src/utils/inbox';
 import { treeUsage } from '../electron/resources';
@@ -45,6 +45,7 @@ import { runDebate, allAgree, debatePrompt, DEBATE_FILE } from '../electron/deba
   assert.equal(fs.readFileSync(path.join(home, '.gemini', 'settings.json'), 'utf-8'), '{ broken');
   console.log('gemini key ok');
 }
+import { isOlder, newestClaudeModel, newestCodexModel, updateCommand, withNewestModel } from '../electron/newest';
 import { parseClaudeEfforts, parseCodexModels, parseOpencodeModels, parseAgyModels, parseAgyEfforts } from '../electron/agentOptions';
 
 {
@@ -69,6 +70,42 @@ import { parseClaudeEfforts, parseCodexModels, parseOpencodeModels, parseAgyMode
     [{ id: 'gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' }, { id: 'claude-opus-4-6-thinking', label: 'Claude Opus 4.6 (Thinking)' }]);
   assert.deepStrictEqual(parseAgyEfforts('  --effort                        Reasoning effort for the current CLI session (low|medium|high|xhigh|max)\n'), ['low', 'medium', 'high', 'xhigh', 'max']);
   console.log('models ok');
+}
+
+{
+  // Newest models: only the version of a saved model moves, only in fresh sessions, and only with an up-to-date CLI.
+  assert.ok(isOlder('2.1.352', '2.1.358') && !isOlder('2.1.358', '2.1.358') && !isOlder('2.2.0', '2.1.358') && isOlder('0.99.0', '0.180.0'));
+  assert.equal(newestClaudeModel('claude-opus-5-5'), 'opus');
+  assert.equal(newestClaudeModel('claude-sonnet-5'), 'sonnet');
+  for (const keep of ['opus', 'claude-opus-4-5-20251101', 'us.anthropic.claude-opus-5-5', undefined]) assert.equal(newestClaudeModel(keep), undefined);
+  const list = JSON.stringify({ models: ['gpt-5.6-luna', 'gpt-6-luna', 'gpt-7-nova'].map((slug) => ({ slug, visibility: 'list' })) });
+  assert.equal(newestCodexModel('gpt-5.6-luna', list), 'gpt-6-luna');
+  for (const keep of ['gpt-6-luna', 'gpt-6.1-luna', 'gpt-5.6-terra', 'my-model', undefined]) assert.equal(newestCodexModel(keep, list), undefined);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-newest-'));
+  fs.mkdirSync(path.join(home, '.claude')); fs.mkdirSync(path.join(home, '.codex'));
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{"model":"claude-opus-5-5"}');
+  fs.writeFileSync(path.join(home, '.codex', 'config.toml'), 'model = "gpt-5.6-luna"\n[profiles.x]\nmodel = "y"\n');
+  fs.writeFileSync(path.join(home, '.codex', 'models_cache.json'), list);
+  const proj = path.join(home, 'p'); fs.mkdirSync(path.join(proj, '.claude'), { recursive: true });
+  const go = (cmd: string, agent: string, upd: any = null) => withNewestModel(cmd, agent, async () => agent, proj, home, async () => upd);
+  const envModel = process.env.ANTHROPIC_MODEL; delete process.env.ANTHROPIC_MODEL;
+  assert.equal(await go('"/a b/claude" --verbose "hi"', 'claude'), '"/a b/claude" --model opus --verbose "hi"');
+  assert.equal(await go('codex -c model_reasoning_effort=high', 'codex'), 'codex -m gpt-6-luna -c model_reasoning_effort=high');
+  assert.equal(await go('claude', 'claude', { installed: '1.0.0' }), 'claude', 'an old CLI could open an older model');
+  for (const own of ['claude --model sonnet', 'claude --resume abc', 'claude --continue', 'codex resume abc']) assert.equal(await go(own, own.split(' ')[0]), own);
+  fs.writeFileSync(path.join(proj, '.claude', 'settings.json'), '{"model":"claude-opus-5"}');
+  assert.equal(await go('claude', 'claude'), 'claude', "a project's own model wins");
+  if (envModel) process.env.ANTHROPIC_MODEL = envModel;
+  fs.rmSync(home, { recursive: true, force: true });
+  assert.ok(updateCommand('claude', 'claude', '/opt/homebrew/Caskroom/claude-code/2.1.352/claude')?.switchesCask);
+  assert.equal(updateCommand('claude', 'claude', '/opt/homebrew/Caskroom/claude-code@latest/2.1.358/claude')?.command, 'brew update && brew upgrade --cask claude-code@latest');
+  assert.equal(updateCommand('claude', '/h/.local/bin/claude', '/h/.local/share/claude/versions/2.1.358')?.command, '/h/.local/bin/claude update');
+  assert.equal(updateCommand('codex', 'codex', '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'), null);
+  // Gemini CLI: offered only where it is installed or in use.
+  const ids = (...a: Parameters<typeof shownAgents>) => shownAgents(...a).map((x) => x.id);
+  assert.ok(!ids({}).includes('gemini') && ids({}).includes('antigravity'));
+  assert.ok(ids({ agentPaths: { gemini: '/x' } }).includes('gemini') && ids({}, ['gemini']).includes('gemini'));
+  console.log('newest models ok');
 }
 
 {
