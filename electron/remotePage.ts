@@ -59,6 +59,10 @@ export const REMOTE_PAGE = `<!doctype html>
   #scr .cur { background:var(--lime); color:#0B0D10; }
   .keys { display:flex; gap:6px; overflow-x:auto; margin-top:8px; padding-bottom:2px; }
   .keys button { flex-shrink:0; min-width:48px; text-align:center; font:13px ui-monospace, Menlo, monospace; padding:8px 10px; }
+  .agent { color:var(--lime); font-size:12px; font-weight:600; opacity:.8; }
+  .move { flex-wrap:wrap; align-items:center; }
+  select { max-width:100%; min-height:40px; font:inherit; font-size:14px; color:var(--text); background:#1a2030; border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .proj { flex-wrap:wrap; padding-right:12px; } .proj .name { flex:1 1 40%; } .proj select { flex:1 1 100%; order:9; }
 </style>
 </head>
 <body>
@@ -221,12 +225,60 @@ export const REMOTE_PAGE = `<!doctype html>
     });
   }
 
+  // What each computer offers (agents with their models, hand-off, continue at the reset); an older Pilothouse has none.
+  var offers = {};
+  function offer(c) { return offers[c ? c.room : ''] || { agents: [] }; }
+  function loadAgents() {
+    (relayMode ? comps : [null]).forEach(function (c) {
+      if (c && c.viewOnly) return;
+      api('GET', '/api/agents', null, c).then(function (r) {
+        var k = c ? c.room : '';
+        if (r.status !== 200 || !r.body.agents || JSON.stringify(offers[k]) === JSON.stringify(r.body)) return;
+        offers[k] = r.body; last = ''; lastProj = ''; load(); loadProjects();
+      }).catch(function () {});
+    });
+  }
+  function option(value, text) { var o = el('option', null, text); o.value = value; return o; }
+  function post(path, body, s) {
+    return api('POST', path, body, s.c).then(function (r) {
+      if (r.status !== 200) msg.textContent = r.body.error || 'Failed';
+      last = ''; setTimeout(load, 600);
+      return r;
+    });
+  }
+  // At the limit: continue after the reset, or now with another agent. Otherwise only the second, and never mid-task.
+  function moveOn(s) {
+    var o = offer(s.c), others = o.agents.filter(function (a) { return a.id !== s.agentId; });
+    if ((s.c && s.c.viewOnly) || !s.agentId || s.status === 'running') return null;
+    var row = el('div', 'row move');
+    if (s.limited) row.appendChild(el('b', null, 'Usage limit reached.'));
+    if (s.limited && o.resume && (s.resetsAt || s.resumeAt)) {
+      var at = el('button', s.resumeAt ? '' : 'primary');
+      if (s.resumeAt) at.appendChild(document.createTextNode('✓ '));
+      at.appendChild(el('span', null, 'Continue when the limit resets'));
+      at.appendChild(document.createTextNode(' · ' + new Date(s.resumeAt || s.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })));
+      at.disabled = !!s.resumeAt;
+      at.onclick = function () { at.disabled = true; post('/api/resume-at-reset', { id: s.id, on: true }, s); };
+      row.appendChild(at);
+      if (s.resumeAt) { var off = el('button', null, 'Cancel'); off.onclick = function () { off.disabled = true; post('/api/resume-at-reset', { id: s.id, on: false }, s); }; row.appendChild(off); }
+    }
+    if (o.handoff && others.length) {
+      var pick = el('select'); pick.setAttribute('aria-label', 'Continue with…');
+      pick.appendChild(option('', 'Continue with…'));
+      others.forEach(function (a) { pick.appendChild(option(a.id, a.name)); });
+      pick.onchange = function () { if (!pick.value) return; pick.disabled = true; pick.blur(); msg.textContent = 'Handing off…'; post('/api/handoff', { id: s.id, agent: pick.value }, s); };
+      row.appendChild(pick);
+    }
+    return row.childNodes.length ? row : null;
+  }
+
   function card(s) {
     var c = el('div', 'card ' + s.status);
     var head = el('div', 'head');
     head.appendChild(el('span', 'name', comps.length > 1 && s.c ? s.project + ' · ' + (s.c.name || 'Computer') : s.project));
     head.appendChild(el('span', 'pill ' + s.status, LABEL[s.status] || s.status));
     c.appendChild(head);
+    if (s.agentId) c.appendChild(el('div', 'agent', s.agent));
     var ro = !!(s.c && s.c.viewOnly); // a view-only link: read, never act
     var pre = el('pre', null, s.tail.slice(s.status === 'waiting' ? -1200 : -500));
     if (s.status === 'waiting') {
@@ -275,6 +327,8 @@ export const REMOTE_PAGE = `<!doctype html>
     var termBtn = el('button', null, 'Terminal'); termBtn.onclick = function () { openTerm(s); }; row.appendChild(termBtn);
     if (s.projectId) { var debBtn = el('button', null, 'Debate'); debBtn.onclick = function () { openDebate(s.projectId, s.project, s.c); }; row.appendChild(debBtn); }
     if (s.status === 'running' && !ro) { var stop = el('button', null, 'Stop'); stop.onclick = function () { api('POST', '/api/stop', { id: s.id }, s.c).then(load); }; row.appendChild(stop); }
+    var mv = moveOn(s);
+    if (mv && s.limited) c.appendChild(mv); else if (mv) row.appendChild(mv.firstChild);
     c.appendChild(row);
     c.appendChild(diffBox);
     return c;
@@ -420,7 +474,7 @@ export const REMOTE_PAGE = `<!doctype html>
     // Re-rendering would wipe what the user is typing.
     var tag = document.activeElement && document.activeElement.tagName;
     // Not while you type or read, and not while the page is in the background (battery): it catches up on return.
-    if (document.hidden || diffOpen || termId || debP || tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (document.hidden || diffOpen || termId || debP || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     fetchAll('/api/sessions').then(function (results) {
       var all = [], notes = [];
       results.forEach(function (x) {
@@ -471,7 +525,7 @@ export const REMOTE_PAGE = `<!doctype html>
       var rows = [];
       results.forEach(function (x) { if (x.r && x.r.status === 200) x.r.body.forEach(function (p) { rows.push({ p: p, c: x.c }); }); });
       var key = JSON.stringify(rows.map(function (x) { return [x.p.id, x.c && x.c.room]; }));
-      if (key === lastProj) return;
+      if (key === lastProj || (document.activeElement && document.activeElement.tagName === 'SELECT')) return;
       lastProj = key;
       ptitle.hidden = !rows.length;
       plist.replaceChildren.apply(plist, rows.map(function (x) {
@@ -480,11 +534,20 @@ export const REMOTE_PAGE = `<!doctype html>
         var b = el('button', null, 'Open agent'); if (x.c && x.c.viewOnly) b.hidden = true;
         b.onclick = function () {
           b.disabled = true; b.textContent = 'Opening…';
-          api('POST', '/api/open', { project: x.p.id }, x.c).then(function (r) {
+          var want = which.value.split('|');
+          api('POST', '/api/open', { project: x.p.id, agent: want[0] || undefined, model: want.slice(1).join('|') || undefined }, x.c).then(function (r) {
             if (r.status !== 200) { msg.textContent = 'Could not open it: ' + (r.body.error || 'failed'); b.disabled = false; b.textContent = 'Open agent'; return; }
             last = ''; lastProj = ''; setTimeout(function () { load(); loadProjects(); }, 1500);
           });
         };
+        // Which agent and model to open with; left alone, the project keeps its own.
+        var which = el('select'); which.setAttribute('aria-label', 'Agent and model'); which.appendChild(option('', 'Project default'));
+        offer(x.c).agents.forEach(function (a) {
+          var g = el('optgroup'); g.label = a.name; g.appendChild(option(a.id + '|', a.name));
+          a.models.forEach(function (m) { g.appendChild(option(a.id + '|' + m.id, a.name + ' · ' + m.label)); });
+          which.appendChild(g);
+        });
+        if (offer(x.c).agents.length && !(x.c && x.c.viewOnly)) row.appendChild(which);
         row.appendChild(b);
         var db = el('button', null, 'Debate'); db.onclick = function () { openDebate(x.p.id, x.p.name, x.c); }; row.appendChild(db);
         return row;
@@ -526,7 +589,9 @@ export const REMOTE_PAGE = `<!doctype html>
   function start() {
     setupNotify();
     loadProjects();
+    loadAgents();
     setInterval(loadProjects, 10000);
+    setInterval(function () { if (!document.hidden) loadAgents(); }, 60000);
     load();
     setInterval(load, 2000);
   }
@@ -560,7 +625,7 @@ export const REMOTE_PAGE = `<!doctype html>
     var t = document.getElementById('plink').value;
     var r = /[#&]r=([0-9a-f]{32})/.exec(t), p = /[#&]p=([0-9a-f]+)/.exec(t);
     if (!r || !p) { msg.textContent = 'That is not a Pilothouse link. Copy it from Settings → Remote control on your computer.'; return; }
-    pairWith(r[1], p[1]).then(function (ok) { if (ok) { setup.hidden = true; last = ''; lastProj = ''; load(); loadProjects(); setupNotify(); } });
+    pairWith(r[1], p[1]).then(function (ok) { if (ok) { setup.hidden = true; last = ''; lastProj = ''; load(); loadProjects(); loadAgents(); setupNotify(); } });
   };
   if (relayMode && relayLink && pair) {
     pairWith(relayLink[1], pair[1]).then(function (ok) { if (ok) start(); else setTimeout(start, 4000); });

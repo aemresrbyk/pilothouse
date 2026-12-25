@@ -9,11 +9,13 @@ import { excludePilothouse } from './handoff';
 const NO_ANSWER = '(no answer';
 export const DEBATE_FILE = path.join('.pilothouse', 'debate.md');
 
-// One-shot, read-only argv per agent (no shell: the prompt is a plain argument). Antigravity has no documented
-// headless mode yet, so it can't take part.
+// One-shot, read-only argv per agent (no shell: the prompt is a plain argument).
 const HEADLESS: Record<string, (p: string) => string[]> = {
   claude: (p) => ['-p', p, '--permission-mode', 'default', '--disallowedTools', 'Bash,Edit,Write,MultiEdit,NotebookEdit'],
   codex: (p) => ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', p],
+  // Plan mode never edits, and one-shot runs refuse anything that needs a permission. If it waits for its plan to be
+  // approved instead of answering, the time limit ends the turn.
+  antigravity: (p) => ['--mode', 'plan', '--print-timeout', '5m', '-p', p],
   gemini: (p) => ['-p', p, '--approval-mode', 'plan', '--skip-trust'], // the user added this folder to Pilothouse; plan mode is read-only
   opencode: (p) => ['run', '--agent', 'plan', p]
 };

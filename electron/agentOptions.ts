@@ -88,3 +88,31 @@ export async function agentOptions(agentId: string, binary: string, codexHome = 
   if (opts.models.length) cache.set(key, opts);
   return opts;
 }
+
+// An agent installed on this computer, with the models its account offers (for the phone).
+export interface InstalledAgent { id: string; name: string; models: { id: string; label: string }[] }
+
+// Lists the installed agents. Finding them asks the login shell and some CLIs answer slowly, while a phone waits 15
+// seconds at most: a slow agent's models are added when they come, and an old list is served while a new one is made.
+export function agentLister(agents: { id: string; name: string }[], find: (id: string) => Promise<string | null | undefined>, slow = 5000, models = agentOptions) {
+  let list: InstalledAgent[] | null = null, busy: Promise<InstalledAgent[]> | null = null, at = 0;
+  const scan = async () => {
+    const found = await Promise.all(agents.map(async ({ id, name }) => {
+      const bin = await find(id);
+      if (!bin) return [];
+      const agent: InstalledAgent = { id, name, models: list?.find((a) => a.id === id)?.models ?? [] };
+      // Fills the entry whenever the answer comes, also after the list was handed out.
+      const filled = models(id, bin).then((o) => { if (o.models.length) agent.models = o.models.map((m) => ({ id: m.id, label: m.label })); }, () => {});
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([filled, new Promise((resolve) => { timer = setTimeout(resolve, slow); })]);
+      clearTimeout(timer);
+      return [agent];
+    }));
+    list = found.flat(); at = Date.now();
+    return list;
+  };
+  return async (): Promise<InstalledAgent[]> => {
+    if (!busy && Date.now() - at > 60_000) busy = scan().finally(() => { busy = null; });
+    return list ?? busy!;
+  };
+}

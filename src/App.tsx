@@ -212,8 +212,10 @@ export const App: React.FC = () => {
   tabsRef.current = tabs;
   const newTabRef = useRef(handleNewTab);
   newTabRef.current = handleNewTab;
-  useEffect(() => window.electronAPI.onControlOpenTab?.(({ projectId, command }) => {
-    if (!command) {
+  const pickAgentRef = useRef<(projectId: string, choice: { agent: string; model?: string }) => void>(() => {});
+  useEffect(() => window.electronAPI.onControlOpenTab?.(({ projectId, command, choice }) => {
+    if (choice) pickAgentRef.current(projectId, choice);
+    if (!command && !choice) {
       const existing = tabsRef.current.find((t) => t.projectId === projectId && !t.initialCommand);
       if (existing) {
         setActiveTabId(existing.id);
@@ -382,6 +384,15 @@ export const App: React.FC = () => {
     window.electronAPI.updateProject(projectId, updates);
   };
 
+  // From the phone: the project's agent and model before its tab opens. The effort level stays only with the same model.
+  pickAgentRef.current = (projectId, { agent, model }) => {
+    handleSwitchAgent(projectId, agent);
+    const p = projects.find((x) => x.id === projectId);
+    const agentModels = { ...(p?.agentModels || {}), [agent]: p?.agentModels?.[agent]?.model === model ? p?.agentModels?.[agent] || {} : { model } };
+    setProjects((prev) => prev.map((x) => (x.id === projectId ? { ...x, agentModels } : x)));
+    window.electronAPI.updateProject(projectId, { agentModels });
+  };
+
   const handleAddProject = async (folderPath: string): Promise<string> => {
     try {
       const newProj = await window.electronAPI.addProject(folderPath);
@@ -399,20 +410,24 @@ export const App: React.FC = () => {
   // restart the tab with a first prompt telling it to read that file.
   // sessionFile/fromAgentId: continue from a past conversation picked in History instead of the latest one.
   const [pendingLaunches, setPendingLaunches] = useState<Record<string, PendingLaunch>>({});
-  const handleHandoff = async (tabId: string, toAgentId: string, sessionFile?: string, fromAgentId?: string) => {
+  const handleHandoff = async (tabId: string, toAgentId: string, sessionFile?: string, fromAgentId?: string): Promise<string> => {
     const tab = tabs.find((t) => t.id === tabId);
     const proj = projects.find((p) => p.id === tab?.projectId);
-    if (!tab || !proj) return;
+    if (!tab || !proj) return 'This tab was closed on the computer.';
     const from = agentById(fromAgentId || proj.agent);
     const r = await window.electronAPI.writeHandoff(proj.path, from.id, sessionFile);
-    if (!r.path) return showToast(`HAND-OFF FAILED: ${r.error || 'unknown error'}`, 'error');
+    if (!r.path) { showToast(`HAND-OFF FAILED: ${r.error || 'unknown error'}`, 'error'); return r.error || 'unknown error'; }
     handleSwitchAgent(proj.id, toAgentId);
     setPendingLaunches((p) => ({ ...p, [tabId]: { prompt: handoffPrompt(from.name) } }));
     setTabStatus((prev) => ({ ...prev, [tabId]: { status: 'idle', unseen: false } }));
     setActiveTabId(tabId);
     setIsInboxOpen(false);
     showToast(`HANDED OFF: ${from.name} → ${agentById(toAgentId).name}`, 'success');
+    return '';
   };
+  const handoffRef = useRef(handleHandoff);
+  handoffRef.current = handleHandoff;
+  useEffect(() => window.electronAPI.onControlHandoff?.(({ tabId, agent }) => handoffRef.current(tabId, agent)), []);
   // Reopen a past session in the agent that wrote it, switching the project's agent if needed.
   const handleResumeAs = (tabId: string, agentId: string, sessionId: string) => {
     const proj = projects.find((p) => p.id === tabs.find((t) => t.id === tabId)?.projectId);

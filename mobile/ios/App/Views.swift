@@ -163,6 +163,7 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var phase
     @State private var path: [String] = []
     @State private var opening: String?
+    @State private var openError: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -198,10 +199,13 @@ struct HomeView: View {
                                 NavigationLink { TodosView(projectId: p.id, name: p.name) } label: { Text(p.name) }
                                 if opening == p.id { ProgressView() } else {
                                     Button("Open agent") { open(p) }.buttonStyle(.bordered).disabled(opening != nil)
+                                    if let agents = model.offers[p.computer]?.agents, !agents.isEmpty {
+                                        AgentMenu(agents: agents) { a, m in open(p, agent: a, model: m) }.disabled(opening != nil)
+                                    }
                                 }
                             }
                         }
-                    } header: { Text("Projects") } footer: { Text("Tap a project for its to-dos.") }
+                    } header: { Text("Projects") } footer: { if let openError { Text(openError).foregroundStyle(.orange) } else { Text("Tap a project for its to-dos.") } }
                 }
             }
             .navigationTitle("Pilothouse")
@@ -228,15 +232,36 @@ struct HomeView: View {
         }
     }
 
-    private func open(_ p: Project) {
+    private func open(_ p: Project, agent: String? = nil, model choice: String? = nil) {
         opening = p.id
         Task {
-            try? await Client.of(p.computer).open(p.pid)
+            do { try await Client.of(p.computer).open(p.pid, agent: agent, model: choice) } catch { openError = error.localizedDescription }
             try? await Task.sleep(for: .seconds(2))
             await model.refresh()
             await model.refreshProjects()
             opening = nil
         }
+    }
+}
+
+// Agents of a computer, each with its models: open a project with a chosen one.
+struct AgentMenu: View {
+    let agents: [AgentOffer]
+    let pick: (String, String?) -> Void
+    var body: some View {
+        Menu {
+            ForEach(agents) { a in
+                if a.models.isEmpty {
+                    Button { pick(a.id, nil) } label: { Text(verbatim: a.name) }
+                } else {
+                    Menu {
+                        Button { pick(a.id, nil) } label: { Text(verbatim: a.name) }
+                        ForEach(a.models, id: \.id) { m in Button { pick(a.id, m.id) } label: { Text(verbatim: m.label) } }
+                    } label: { Text(verbatim: a.name) }
+                }
+            }
+        } label: { Image(systemName: "chevron.up.chevron.down").frame(minWidth: 32, minHeight: 32) }
+        .accessibilityLabel("Agent and model")
     }
 }
 
@@ -279,6 +304,7 @@ struct SessionView: View {
     @State private var chat: ChatLog?
     @State private var showTerminal = false
     @State private var approvalHeight: CGFloat = 0
+    @State private var handoffTo: AgentOffer?
     @FocusState private var typing: Bool
     #if DEBUG
     @State private var shotsDiff = false
@@ -341,6 +367,7 @@ struct SessionView: View {
                     Button("Stop", role: .destructive) { Task { try? await route(id).client.stop(route(id).sid) } }
                 }
                 NavigationLink { DiffView(id: id) } label: { Text("Changes") }
+                if let s = session, s.limited != true { handoffMenu(s) { Image(systemName: "arrow.left.arrow.right") } }
                 if let s = session, !s.projectId.isEmpty {
                     NavigationLink { TodosView(projectId: "\(s.computer)~\(s.projectId)", name: s.project) } label: { Image(systemName: "checklist") }
                         .accessibilityLabel("To-dos")
@@ -348,6 +375,11 @@ struct SessionView: View {
                         .accessibilityLabel("Debate")
                 }
             }
+        }
+        .confirmationDialog("Hand off to another agent?", isPresented: Binding(get: { handoffTo != nil }, set: { if !$0 { handoffTo = nil } }), titleVisibility: .visible, presenting: handoffTo) { a in
+            Button { handOff(to: a) } label: { Text(verbatim: a.name) }
+        } message: { a in
+            Text("\(a.name) continues with the conversation, the changed files and the project memory. The tab restarts.")
         }
         .onChange(of: speech.text) { _, t in if !t.isEmpty { text = t } }
         .onChange(of: session?.sig) { _, _ in armed = nil }
@@ -378,6 +410,7 @@ struct SessionView: View {
                 .frame(height: approvalHeight == 0 ? nil : min(approvalHeight, screenHeight * 0.4))
             }
             if let s = session, s.waiting, !s.choices.isEmpty { ChangesPeek(id: s.id) }
+            if let s = session, s.limited == true { limitCard(s) }
             if chat == nil || showTerminal { KeyBar(id: id) }
             if let e = error ?? speech.problem { Text(e).font(.caption).foregroundStyle(.orange) }
             HStack(alignment: .bottom) {
@@ -394,6 +427,59 @@ struct SessionView: View {
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                     .accessibilityLabel("Send")
             }
+        }
+    }
+
+    // The other agents on this tab's computer. Never in the middle of a task: a hand-off restarts the tab.
+    @ViewBuilder private func handoffMenu<L: View>(_ s: Session, @ViewBuilder label: () -> L) -> some View {
+        let offers = model.offers[s.computer]
+        let others = (offers?.agents ?? []).filter { $0.id != s.agentId }
+        if offers?.handoff == true, s.agentId?.isEmpty == false, s.status != "running", !others.isEmpty {
+            Menu { ForEach(others) { a in Button { handoffTo = a } label: { Text(verbatim: a.name) } } } label: { label() }
+                .disabled(busy)
+                .accessibilityLabel("Continue with…")
+        }
+    }
+
+    // At the plan's limit: continue by itself after the reset, or now with another agent.
+    private func limitCard(_ s: Session) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Usage limit reached.").font(.callout.bold())
+            if model.offers[s.computer]?.resume == true, let at = s.resumeAt ?? s.resetsAt {
+                let planned = s.resumeAt != nil
+                HStack {
+                    Button { resume(!planned) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Continue when the limit resets", systemImage: planned ? "checkmark" : "clock")
+                            Text(Date(timeIntervalSince1970: at / 1000), format: .dateTime.weekday().hour().minute()).font(.caption)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.borderedProminent).tint(planned ? Color(white: 0.22) : .lime).foregroundStyle(planned ? Color.white : Color.black)
+                    .disabled(planned || busy)
+                    if planned { Button("Cancel") { resume(false) }.buttonStyle(.bordered).disabled(busy) }
+                }
+            }
+            handoffMenu(s) { Label("Continue with…", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity, alignment: .leading) }
+                .buttonStyle(.bordered)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func act(_ work: @escaping () async throws -> Void) {
+        Task {
+            busy = true
+            defer { busy = false }
+            do { try await work(); error = nil; await model.refresh() } catch { self.error = error.localizedDescription }
+        }
+    }
+    private func resume(_ on: Bool) { act { try await route(id).client.resumeAtReset(route(id).sid, on) } }
+    private func handOff(to a: AgentOffer) {
+        act {
+            let (client, sid) = route(id)
+            let now = try await client.handoff(sid, to: a.id)
+            if now != sid { await model.refresh(); model.openSession = "\(client.id)~\(now)" }
         }
     }
 

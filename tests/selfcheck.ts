@@ -46,7 +46,7 @@ import { runDebate, allAgree, debatePrompt, DEBATE_FILE } from '../electron/deba
   console.log('gemini key ok');
 }
 import { isOlder, newestClaudeModel, newestCodexModel, updateCommand, withNewestModel } from '../electron/newest';
-import { parseClaudeEfforts, parseCodexModels, parseOpencodeModels, parseAgyModels, parseAgyEfforts } from '../electron/agentOptions';
+import { agentLister, parseClaudeEfforts, parseCodexModels, parseOpencodeModels, parseAgyModels, parseAgyEfforts } from '../electron/agentOptions';
 
 {
   // Model/effort lists come from each agent's own output; the command gets them in that agent's syntax.
@@ -105,6 +105,12 @@ import { parseClaudeEfforts, parseCodexModels, parseOpencodeModels, parseAgyMode
   const ids = (...a: Parameters<typeof shownAgents>) => shownAgents(...a).map((x) => x.id);
   assert.ok(!ids({}).includes('gemini') && ids({}).includes('antigravity'));
   assert.ok(ids({ agentPaths: { gemini: '/x' } }).includes('gemini') && ids({}, ['gemini']).includes('gemini'));
+  // The phone's agent list: only installed ones, and a slow CLI does not hold up the rest.
+  const lister = agentLister(AGENTS, async (id) => (id === 'claude' || id === 'codex' ? id : null), 50,
+    (id) => (id === 'codex' ? new Promise((r) => setTimeout(r, 120, { models: [{ id: 'gpt', label: 'GPT' }], efforts: [] })) : Promise.resolve({ models: [{ id: 'opus', label: 'Opus', efforts: ['low'] }], efforts: [] })));
+  assert.deepStrictEqual(await lister(), [{ id: 'claude', name: 'Claude Code', models: [{ id: 'opus', label: 'Opus' }] }, { id: 'codex', name: 'Codex', models: [] }]);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepStrictEqual((await lister())[1].models, [{ id: 'gpt', label: 'GPT' }]);
   console.log('newest models ok');
 }
 
@@ -659,6 +665,26 @@ if (bin && hasModel()) {
     const ok = await api('POST /api/pair', u, { secret, name: 'iPhone', code: '482913' }, undefined, 't', 'Istanbul, TR');
     assert.equal(ok.status, 200); assert.ok((ok.body as any).token);
     assert.equal((await api('POST /api/pair', u, { secret, name: 'again', code: '000001' }, undefined, 't')).status, 401, 'one QR, one device');
+    // Agent choice, hand-off and "continue at the reset" from the phone.
+    const auth = `Bearer ${(ok.body as any).token}`, did: any[] = [];
+    const tab = { id: 't', cwd: '/tmp/p', status: 'idle' as string, buf: '', agent: 'claude', limited: true, resetsAt: 5 };
+    const phone = remoteApi({ listProjects: () => [{ id: 'p', name: 'P', path: '/tmp/p' } as any], sessions: () => [tab as any], write: () => true, screen: () => null, resume: async () => '',
+      openTab: async (...x) => { did.push(x); return 't'; }, agents: async () => [{ id: 'claude', name: 'Claude Code', models: [{ id: 'opus', label: 'Opus' }] }, { id: 'codex', name: 'Codex', models: [] }],
+      handoff: async (...x) => { did.push(x); return { id: 't2' }; }, resumeAtReset: (_id, on) => (on ? 7 : null) });
+    const post = async (r: string, b: any) => { const x = await phone(`POST /api/${r}`, u, b, auth, 't'); return [x.status, x.body] as [number, any]; };
+    const s0 = ((await phone('GET /api/sessions', u, {}, auth, 't')).body as any)[0];
+    assert.deepStrictEqual([s0.agentId, s0.limited, s0.resetsAt], ['claude', true, 5]);
+    assert.equal(((await phone('GET /api/agents', u, {}, auth, 't')).body as any).handoff, true);
+    assert.equal((await post('open', { project: 'p', agent: 'claude', model: 'opus' }))[0], 200);
+    assert.equal((await post('open', { project: 'p', agent: 'claude', model: 'x; rm -rf ~' }))[0], 400);
+    assert.equal((await post('open', { project: 'p', agent: 'gemini' }))[0], 400, 'not installed');
+    assert.equal((await post('handoff', { id: 't', agent: 'claude' }))[0], 400, 'not to itself');
+    assert.deepStrictEqual(await post('handoff', { id: 't', agent: 'codex' }), [200, { ok: true, id: 't2' }]);
+    assert.deepStrictEqual(did, [['p', { agent: 'claude', model: 'opus' }], ['t', 'codex']]);
+    tab.status = 'running';
+    assert.equal((await post('handoff', { id: 't', agent: 'codex' }))[0], 409, 'never in the middle of a task');
+    assert.deepStrictEqual(await post('resume-at-reset', { id: 't', on: true }), [200, { ok: true, at: 7 }]);
+    assert.equal((await phone('POST /api/handoff', u, { id: 't', agent: 'codex' }, undefined, 't')).status, 401);
   }
   r.server.close();
   delete process.env.PILOTHOUSE_DIR;

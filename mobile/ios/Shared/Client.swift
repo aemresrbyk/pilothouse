@@ -25,14 +25,24 @@ struct Session: Codable, Identifiable, Hashable {
     let sig: String
     let summary: String
     let preview: String // the agent's last message, without TUI chrome
+    // Missing from computers with a Pilothouse older than 1.16.
+    var agentId: String? = nil
+    var limited: Bool? = nil // stopped at its plan's usage limit
+    var resetsAt: Double? = nil // ms, when that limit resets
+    var resumeAt: Double? = nil // ms, when the computer will tell it to continue
     // Set by the app: which paired computer this tab runs on (several can share project paths and tab ids).
     var computer = ""
     var computerName = ""
     var id: String { "\(computer)~\(sid)" }
     var waiting: Bool { status == "waiting" }
     var risky: Bool { risk == "danger" }
-    enum CodingKeys: String, CodingKey { case sid = "id", project, projectId, agent, status, tail, choices, risk, sig, summary, preview }
+    enum CodingKeys: String, CodingKey { case sid = "id", project, projectId, agent, status, tail, choices, risk, sig, summary, preview, agentId, limited, resetsAt, resumeAt }
 }
+
+// What a computer offers: its installed agents with their models, and whether it can hand off and continue at a reset.
+struct AgentModel: Codable, Hashable { let id: String; let label: String }
+struct AgentOffer: Codable, Identifiable, Hashable { let id: String; let name: String; let models: [AgentModel] }
+struct Offers: Codable, Hashable { let agents: [AgentOffer]; let handoff: Bool; let resume: Bool }
 
 struct Project: Codable, Identifiable, Hashable {
     let pid: String; let name: String
@@ -236,7 +246,7 @@ final class Client {
         let c = Client(id: Demo.id)
         store.set(true, forKey: "demo")
         store.set("Demo Mac", forKey: c.k("name"))
-        Demo.answered = false
+        Demo.answered = false; Demo.movedOn = false; Demo.resuming = false
         if !ids.contains(Demo.id) { ids = ids.filter { Client(id: $0).paired } + [Demo.id] }
     }
 
@@ -311,7 +321,21 @@ final class Client {
     // Raw keys for the terminal: arrows, Esc, Tab, Enter, Ctrl+C.
     func keys(_ id: String, _ data: String) async throws { let _: OK = try await send("POST", "/api/keys", ["id": id, "data": data]) }
     func stop(_ id: String) async throws { let _: OK = try await send("POST", "/api/stop", ["id": id]) }
-    func open(_ projectId: String) async throws { let _: OK = try await send("POST", "/api/open", ["project": projectId]) }
+    // Without an agent the project opens with its own.
+    func open(_ projectId: String, agent: String? = nil, model: String? = nil) async throws {
+        var body = ["project": projectId]
+        body["agent"] = agent
+        body["model"] = model
+        let _: OK = try await send("POST", "/api/open", body)
+    }
+    func offers() async throws -> Offers { try await send("GET", "/api/agents") }
+    private struct Moved: Decodable { let id: String? }
+    // Continues the tab's work in another agent; returns the tab that has it now (a server opens a new one).
+    func handoff(_ id: String, to agent: String) async throws -> String {
+        let moved: Moved = try await send("POST", "/api/handoff", ["id": id, "agent": agent])
+        return moved.id ?? id
+    }
+    func resumeAtReset(_ id: String, _ on: Bool) async throws { let _: OK = try await send("POST", "/api/resume-at-reset", ["id": id, "on": on]) }
     // This Live Activity's push token: the computer updates the lock-screen counts with it.
     func registerActivity(token: String, sandbox: Bool) async throws { let _: OK = try await send("POST", "/api/activity-token", ["token": token, "sandbox": sandbox]) }
     private struct PushRegistered: Decodable { let pushKey: String? }

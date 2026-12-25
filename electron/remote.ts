@@ -20,18 +20,25 @@ import { REMOTE_ICON_PNG } from './remoteIcon';
 import { claudeUsage, codexUsage, projectTodos, AgentUsage } from './usage';
 import { AGENTS } from '../src/types';
 import { DEBATE_FILE } from './debate';
+import type { InstalledAgent } from './agentOptions';
 import { recentSessions, readTranscript, getProjectSessions, getCodexSessions } from './scanner';
 
 // agent: AGENTS id from the tab's command; limited: the tab printed a usage-limit message.
-export interface RemoteSession { id: string; cwd: string; status: PtyStatus; buf: string; agent?: string; limited?: boolean }
+// resetsAt: when that limit resets, if known; resumeAt: when the agent will be told to continue, if that was asked for.
+export interface RemoteSession { id: string; cwd: string; status: PtyStatus; buf: string; agent?: string; limited?: boolean; resetsAt?: number; resumeAt?: number }
 export interface RemoteDeps {
   listProjects: () => ProjectItem[];
   sessions: () => RemoteSession[];
   write: (id: string, data: string) => boolean;
   // The tab's screen as the desktop shows it (null: no such live tab).
   screen: (id: string) => Promise<Snapshot> | null;
-  // Opens the project's default agent in a new tab, as clicking it in the app would.
-  openTab: (projectId: string) => Promise<string>;
+  // Opens the project's agent in a new tab, as clicking it in the app would; with a choice, the project switches to it.
+  openTab: (projectId: string, choice?: { agent: string; model?: string }) => Promise<string>;
+  agents?: () => Promise<InstalledAgent[]>;
+  // Continues a tab's work in another agent (.pilothouse/handoff.md); resolves to the tab that has it now.
+  handoff?: (id: string, agentId: string) => Promise<{ id?: string; error?: string }>;
+  // "Continue when the limit resets" on or off; resolves to when, or null when off or the reset time is unknown.
+  resumeAtReset?: (id: string, on: boolean) => number | null;
   // Opens a tab that resumes an agent conversation (claude --resume <id>, codex resume <id>).
   resume: (projectId: string, agentId: string, sessionId: string) => Promise<string>;
   // Asks the person at the computer to let a device in, showing the security code the device shows too.
@@ -121,6 +128,10 @@ export function sessionView(s: RemoteSession, projects: ProjectItem[]) {
     project: p?.name || path.basename(s.cwd),
     projectId: p?.id || '',
     agent: AGENTS.find(a => a.id === s.agent)?.name || 'Terminal',
+    agentId: s.agent || '',
+    limited: !!s.limited,
+    resetsAt: s.limited ? s.resetsAt : undefined,
+    resumeAt: s.resumeAt,
     status: s.status,
     tail: cleanTail(text).slice(-2500),
     choices: waiting ? parseChoices(text) : [],
@@ -428,10 +439,18 @@ export function remoteApi(deps: RemoteDeps) {
       if (route === 'POST /api/open') {
         const p = projects.find(x => x.id === String(body.project));
         if (!p) return reply(404, { error: 'project not found' });
-        await deps.openTab(p.id);
-        audit(who, 'open', p.name, '');
+        let choice: { agent: string; model?: string } | undefined;
+        if (body.agent) {
+          const a = (await deps.agents?.())?.find(x => x.id === String(body.agent));
+          if (!a) return reply(400, { error: 'This agent is not installed on the computer.' });
+          if (body.model && !a.models.some(m => m.id === String(body.model))) return reply(400, { error: 'unknown model' });
+          choice = { agent: a.id, model: body.model ? String(body.model) : undefined };
+        }
+        await deps.openTab(p.id, choice);
+        audit(who, 'open', p.name, choice ? [choice.agent, choice.model].filter(Boolean).join(' ') : '');
         return reply(200, { ok: true });
       }
+      if (route === 'GET /api/agents') return reply(200, { agents: await deps.agents?.() ?? [], handoff: !!deps.handoff, resume: !!deps.resumeAtReset });
       // The phone hands over its APNs token so this computer can push "needs you" notifications.
       if (route === 'POST /api/push-token') {
         const token = String(body.token || '');
@@ -522,6 +541,24 @@ export function remoteApi(deps: RemoteDeps) {
         deps.write(v.id, data);
         audit(who, 'keys', v.project, `${data.length} chars`); // not the keys themselves: they may be a password
         return reply(200, { ok: true });
+      }
+      // A hand-off restarts the tab, so never in the middle of a task.
+      if (route === 'POST /api/handoff') {
+        if (!deps.handoff || !v.agentId) return reply(400, { error: 'This tab has no agent to hand off from.' });
+        if (v.status === 'running') return reply(409, { error: 'The agent is working. Stop it first, or wait until it finishes.' });
+        const to = (await deps.agents?.())?.find(a => a.id === String(body.agent));
+        if (!to || to.id === v.agentId) return reply(400, { error: 'Pick another agent that is installed on the computer.' });
+        const r = await deps.handoff(v.id, to.id);
+        if (r.error) return reply(400, { error: r.error });
+        audit(who, 'handoff', v.project, `${v.agentId} → ${to.id}`);
+        return reply(200, { ok: true, id: r.id || v.id });
+      }
+      if (route === 'POST /api/resume-at-reset') {
+        if (!deps.resumeAtReset) return reply(400, { error: 'Not available on this computer.' });
+        const at = deps.resumeAtReset(v.id, body.on === true);
+        if (body.on === true && !at) return reply(409, { error: 'The reset time is not known yet.' });
+        audit(who, body.on === true ? 'resume-at-reset' : 'resume-at-reset-off', v.project, '');
+        return reply(200, { ok: true, at });
       }
       if (route === 'POST /api/stop') {
         deps.write(v.id, '\x1b'); // Esc interrupts Claude Code, Codex and Gemini CLI

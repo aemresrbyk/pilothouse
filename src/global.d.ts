@@ -46,7 +46,8 @@ declare global {
       onVoiceEvent: (handler: (event: 'toggle' | 'progress' | 'error', data?: any) => void) => () => void;
       getRunCommands: (dirPath: string) => Promise<RunCommand[]>;
       getMemoryFiles: (projectPath: string) => Promise<MemoryFile[]>;
-      onControlOpenTab: (handler: (req: { projectId: string; command?: string }) => string) => () => void;
+      onControlOpenTab: (handler: (req: OpenTabRequest) => string) => () => void;
+      onControlHandoff: (handler: (req: { tabId: string; agent: string }) => Promise<string>) => () => void;
       copyToClipboard: (text: string) => Promise<void>;
       getPathForFile: (file: File) => string;
       // Embedded PTY

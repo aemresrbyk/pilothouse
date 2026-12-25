@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { SetupProject } from './setup';
 import type { AgentOptions } from './agentOptions';
 import type { AgentUpdate } from './newest';
-import { AgentQuota, ProjectItem, AppSettings, TerminalOption, FileItem, ClaudeSession, RunCommand, MemoryFile, PtyStatus, TranscriptMessage, HistoryHit, RemoteInfo, LastTurn, TurnCheck } from '../src/types';
+import { AgentQuota, ProjectItem, AppSettings, TerminalOption, FileItem, ClaudeSession, RunCommand, MemoryFile, PtyStatus, TranscriptMessage, HistoryHit, RemoteInfo, LastTurn, TurnCheck, OpenTabRequest } from '../src/types';
 
 export const electronAPI = {
   getProjects: (): Promise<ProjectItem[]> => ipcRenderer.invoke('projects:get'),
@@ -80,12 +80,20 @@ export const electronAPI = {
   getMemoryFiles: (projectPath: string): Promise<MemoryFile[]> =>
     ipcRenderer.invoke('project:memory-files', projectPath),
   // Control API (Jarvis etc.) asks the UI to open a tab; the handler returns the tab id.
-  onControlOpenTab: (handler: (req: { projectId: string; command?: string }) => string): (() => void) => {
-    const listener = (_e: any, req: { reqId: string; projectId: string; command?: string }) => {
+  onControlOpenTab: (handler: (req: OpenTabRequest) => string): (() => void) => {
+    const listener = (_e: any, req: OpenTabRequest & { reqId: string }) => {
       ipcRenderer.send('control:open-tab-reply', req.reqId, handler(req));
     };
     ipcRenderer.on('control:open-tab', listener);
     return () => { ipcRenderer.removeListener('control:open-tab', listener); };
+  },
+  // A hand-off asked for on the phone; answers with an error text, or '' when done.
+  onControlHandoff: (handler: (req: { tabId: string; agent: string }) => Promise<string>): (() => void) => {
+    const listener = (_e: any, req: { reqId: string; tabId: string; agent: string }) => {
+      handler(req).catch((err) => String(err?.message || err)).then((error) => ipcRenderer.send('control:open-tab-reply', req.reqId, error));
+    };
+    ipcRenderer.on('control:handoff', listener);
+    return () => { ipcRenderer.removeListener('control:handoff', listener); };
   },
   ptyPaste: (id: string, text: string): Promise<void> => ipcRenderer.invoke('pty:paste', id, text),
   queueGet: (id: string): Promise<string[]> => ipcRenderer.invoke('queue:get', id),
