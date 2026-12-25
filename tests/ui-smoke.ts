@@ -129,6 +129,11 @@ await step('agent + model picker under the terminal switches agent', async () =>
   if (r.value !== 'codex|' || back.value !== 'claude|' || r.groups < 3 || !r.below) throw new Error(JSON.stringify({ r, back }));
 });
 
+await step('Gemini CLI is not offered where it is not installed', async () => {
+  const names: string[] = await run(`return [...document.querySelectorAll('select[aria-label="Agent"] optgroup')].map((g) => g.label);`);
+  if (names.includes('Gemini CLI') || !names.includes('Antigravity')) throw new Error(names.join(', '));
+});
+
 await step('inbox suggests a hand-off near the plan limit', async () => {
   await run(`${H} btn(/Inbox/i).click(); return true;`);
   await waitFor('near-limit card', `const x = document.body.innerText; return x.includes('Close to its limit') && x.includes('91%') && x.includes('Continue with Codex')`);

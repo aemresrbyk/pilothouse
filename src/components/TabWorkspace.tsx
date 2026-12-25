@@ -29,8 +29,9 @@ import {
   ArrowRightLeft,
   MoreHorizontal
 } from 'lucide-react';
-import { ProjectItem, TabSession, ProjectFlags, RunCommand, MemoryFile, isDangerFlag, DEFAULT_QUICK_COMMANDS, AGENTS, AgentProfile, buildAgentCommand, promptArgs, PendingLaunch, ModelChoice } from '../types';
+import { ProjectItem, TabSession, ProjectFlags, RunCommand, MemoryFile, isDangerFlag, DEFAULT_QUICK_COMMANDS, AgentProfile, buildAgentCommand, promptArgs, PendingLaunch, ModelChoice } from '../types';
 import type { AgentOptions } from '../../electron/agentOptions';
+import type { AgentUpdate } from '../../electron/newest';
 import { ThemeConfig } from '../theme';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
 import { FilesView } from './FilesView';
@@ -61,6 +62,8 @@ interface TabWorkspaceProps {
   onResumeAs: (agentId: string, sessionId: string) => void;
   pendingLaunch?: PendingLaunch; // set by a hand-off or a resume in another agent: restart once with it
   onLaunchUsed: () => void;
+  agents: AgentProfile[]; // the agents to offer
+  checkUpdates: boolean; // Settings → Newest models
   modelChoice?: ModelChoice; // model + effort this project runs the agent with
   onSetModel: (choice: ModelChoice, agentId?: string) => void; // agentId defaults to the project's current agent
   onSaveCustomCommands: (commands: RunCommand[]) => void;
@@ -75,6 +78,7 @@ export const TabWorkspace: React.FC<TabWorkspaceProps> = ({
   themeConfig,
   isActive,
   agent,
+  agents,
   agentBinary,
   flagPresets,
   quickCommands,
@@ -86,6 +90,7 @@ export const TabWorkspace: React.FC<TabWorkspaceProps> = ({
   onResumeAs,
   pendingLaunch,
   onLaunchUsed,
+  checkUpdates,
   modelChoice,
   onSetModel,
   onSaveCustomCommands
@@ -154,9 +159,20 @@ export const TabWorkspace: React.FC<TabWorkspaceProps> = ({
   const [allOpts, setAllOpts] = useState<Record<string, AgentOptions>>({});
   useEffect(() => {
     let live = true;
-    AGENTS.forEach((a) => window.electronAPI.agentOptions(a.id).then((o) => live && setAllOpts((m) => ({ ...m, [a.id]: o }))).catch(() => {}));
+    agents.forEach((a) => window.electronAPI.agentOptions(a.id).then((o) => live && setAllOpts((m) => ({ ...m, [a.id]: o }))).catch(() => {}));
     return () => { live = false; };
-  }, [agentBinary]);
+  }, [agentBinary, agents.length]);
+  // The agent's CLI is behind its newest release, so it can't open the newest models yet.
+  const [update, setUpdate] = useState<AgentUpdate | null>(null);
+  useEffect(() => {
+    if (!isActive) return;
+    let live = true;
+    const check = () => window.electronAPI.agentUpdate(agent.id).then((u) => live && setUpdate(u)).catch(() => {});
+    setUpdate(null);
+    check();
+    window.addEventListener('focus', check);
+    return () => { live = false; window.removeEventListener('focus', check); };
+  }, [isActive, agent.id, agentBinary, checkUpdates]);
   const agentOpts: AgentOptions | null = allOpts[agent.id] ?? null;
   const pickedModel = agentOpts?.models.find((m) => m.id === modelChoice?.model);
   const effortList = pickedModel?.efforts?.length ? pickedModel.efforts : agentOpts?.efforts || [];
@@ -442,7 +458,7 @@ export const TabWorkspace: React.FC<TabWorkspaceProps> = ({
                 <div className="fixed z-50 min-w-[200px] rounded-lg border shadow-2xl p-1"
                   style={{ top: (menuAt?.bottom ?? 0) + 4, left: menuAt?.left, backgroundColor: themeConfig.bgCard, borderColor: themeConfig.border }}>
                   <div className="px-2 py-1 text-[10px]" style={{ color: themeConfig.textMuted }}>Continue with</div>
-                  {AGENTS.filter((a) => a.id !== agent.id).map((a) => (
+                  {agents.filter((a) => a.id !== agent.id).map((a) => (
                     <button key={a.id} type="button"
                       onClick={() => { setIsHandoffOpen(false); playLaunchSound(); onHandoff(a.id); }}
                       className="w-full text-left px-2 py-1.5 rounded text-[11px] hover:opacity-80"
@@ -742,7 +758,7 @@ export const TabWorkspace: React.FC<TabWorkspaceProps> = ({
               className="text-[11px] font-medium px-1.5 py-1 rounded border outline-none cursor-pointer max-w-[260px]"
               style={{ backgroundColor: themeConfig.bgMain, borderColor: themeConfig.border, color: themeConfig.textPrimary }}
             >
-              {AGENTS.map((a) => (
+              {agents.map((a) => (
                 <optgroup key={a.id} label={a.name}>
                   <option value={`${a.id}|`}>{a.name}</option>
                   {(allOpts[a.id]?.models || []).map((m) => <option key={m.id} value={`${a.id}|${m.id}`}>{a.name} · {m.label}</option>)}
@@ -761,6 +777,16 @@ export const TabWorkspace: React.FC<TabWorkspaceProps> = ({
                 <option value="">{pickedModel?.defaultEffort ? `Effort: ${pickedModel.defaultEffort}` : 'Default effort'}</option>
                 {effortList.map((e) => <option key={e} value={e}>{e}</option>)}
               </select>
+            )}
+            {update && (
+              <button
+                onClick={() => { playClickSound(); onRunCommand(update.command); }}
+                title={`${agent.name} ${update.installed} → ${update.latest}. Opens a tab and runs: ${update.command}${update.switchesCask ? ' (moves from the stable to the latest channel; let running Claude tabs finish first)' : ''}. Restart the agent afterwards.`}
+                className="text-[11px] px-1.5 py-1 rounded border hover:opacity-80"
+                style={{ borderColor: themeConfig.accent, color: themeConfig.accent }}
+              >
+                Update for the newest models
+              </button>
             )}
           </div>
         </div>
@@ -1031,7 +1057,7 @@ export const TabWorkspace: React.FC<TabWorkspaceProps> = ({
         )}
 
         {/* Files Browser View */}
-        <HistoryView key={`history-${agent.id}`} project={project} themeConfig={themeConfig} agent={agent} visible={viewMode === 'history'} searchRef={histSearchRef} onResume={handleResumeSession} onResumeAs={onResumeAs} onHandoffSession={onHandoffSession} />
+        <HistoryView key={`history-${agent.id}`} project={project} themeConfig={themeConfig} agent={agent} agents={agents} visible={viewMode === 'history'} searchRef={histSearchRef} onResume={handleResumeSession} onResumeAs={onResumeAs} onHandoffSession={onHandoffSession} />
 
         {filesSeen && <FilesView project={project} themeConfig={themeConfig} visible={viewMode === 'files'} onOpenEditor={onOpenEditor} />}
       </div>

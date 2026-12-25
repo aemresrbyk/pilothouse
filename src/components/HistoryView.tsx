@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
-import { ProjectItem, ClaudeSession, TranscriptMessage, HistoryHit, AGENTS, AgentProfile, agentById } from '../types';
+import { ProjectItem, ClaudeSession, TranscriptMessage, HistoryHit, AgentProfile, agentById } from '../types';
 import { ThemeConfig } from '../theme';
 import { keyLabel } from '../utils/platform';
 
@@ -8,6 +8,7 @@ interface HistoryViewProps {
   project: ProjectItem;
   themeConfig: ThemeConfig;
   agent: AgentProfile;
+  agents: AgentProfile[]; // the agents to offer
   visible: boolean;
   searchRef: React.RefObject<HTMLInputElement | null>;
   onResume: (sessionId: string) => void;
@@ -18,7 +19,7 @@ interface HistoryViewProps {
 // The History tab: every agent's past sessions in this project, their transcripts, and search across them.
 // Always mounted (hidden when another tab is shown) so the open transcript survives switching tabs; the parent
 // remounts it (key = agent) when the agent changes.
-export const HistoryView: React.FC<HistoryViewProps> = ({ project, themeConfig, agent, visible, searchRef, onResume, onResumeAs, onHandoffSession }) => {
+export const HistoryView: React.FC<HistoryViewProps> = ({ project, themeConfig, agent, agents, visible, searchRef, onResume, onResumeAs, onHandoffSession }) => {
   // Selected session's transcript + search across all sessions of this project.
   const [sessions, setSessions] = useState<ClaudeSession[] | null>(null);
   const [openSession, setOpenSession] = useState<ClaudeSession | null>(null);
@@ -155,7 +156,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ project, themeConfig, 
                   style={{ backgroundColor: themeConfig.bgMain, borderColor: themeConfig.border, color: themeConfig.textSecondary }}
                 >
                   <option value="">Continue with…</option>
-                  {AGENTS.filter((a) => a.id !== (openSession.agent || agent.id)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  {agents.filter((a) => a.id !== (openSession.agent || agent.id)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </select>
               )}
               <button

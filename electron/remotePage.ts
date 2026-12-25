@@ -338,7 +338,7 @@ export const REMOTE_PAGE = `<!doctype html>
   // Debate: agents talk one question over on the computer (read-only, each on its own account); this follows
   // .pilothouse/debate.md as it grows. Agent text goes in a <pre> (never translated); code blocks fold to one line.
   var debP = null, debC = null, debName = '', debTimer = null, dbody = document.getElementById('dbody');
-  var AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode' };
+  var AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', opencode: 'OpenCode' };
   function readable(md) {
     var out = el('pre'), inCode = false, n = 0;
     function note() { out.appendChild(el('i', null, '‹/› ' + n + ' ' + T('lines of code hidden'))); out.appendChild(document.createTextNode('\\n')); n = 0; }

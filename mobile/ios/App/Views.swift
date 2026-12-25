@@ -820,7 +820,7 @@ struct DebateView: View {
     @State private var rounds = 3
     @State private var starting = false
     @State private var composing = false
-    private static let names = ["claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode"]
+    private static let names = ["claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "antigravity": "Antigravity", "opencode": "OpenCode"]
 
     var body: some View {
         Form {

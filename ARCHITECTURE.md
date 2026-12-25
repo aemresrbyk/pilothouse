@@ -3,7 +3,7 @@
 How Pilothouse fits together, for anyone who wants to read or change the code. Two rules shape everything:
 
 - **Your agents, your account.** Pilothouse never calls an AI provider itself. It runs the agent CLIs you already use
-  (Claude Code, Codex, Gemini CLI, opencode) in real terminals, and every "smart" feature (debate, the Inbox check)
+  (Claude Code, Codex, Antigravity, opencode) in real terminals, and every "smart" feature (debate, the Inbox check)
   is a one-shot run of one of those CLIs, on your tokens, when you press the button.
 - **Nothing runs on our side.** No accounts, no database, no inference server. The only hosted piece is a stateless
   relay on the Cloudflare Workers free plan that passes end-to-end encrypted messages along.

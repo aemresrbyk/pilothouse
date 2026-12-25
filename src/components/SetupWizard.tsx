@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, FolderPlus, Loader2, RefreshCw, X } from 'lucide-react';
-import { AGENTS, agentById } from '../types';
+import { AGENTS, agentById, shownAgents } from '../types';
 import type { SetupProject } from '../../electron/setup';
 import { ThemeConfig } from '../theme';
 
@@ -19,7 +19,6 @@ interface SetupWizardProps {
 const INSTALL: Record<string, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
-  gemini: 'npm install -g @google/gemini-cli (personal Google accounts: use Antigravity, or an API key)',
   antigravity: 'install Antigravity from https://antigravity.google',
   opencode: 'curl -fsSL https://opencode.ai/install | bash'
 };
@@ -61,10 +60,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ isOpen, onFinish, onSk
   };
   const setRow = (i: number, patch: Partial<Row>) => setRows((cur) => cur.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const finish = () => onFinish({
-    agentPaths: Object.fromEntries(Object.entries(paths || {}).filter((e): e is [string, string] => !!e[1])),
+    agentPaths: found,
     projects: rows.map((r) => ({ path: r.path, known: r.known, include: r.include, agent: r.pick }))
   });
 
+  const found = Object.fromEntries(Object.entries(paths || {}).filter((e): e is [string, string] => !!e[1]));
   const muted = { color: t.textMuted };
   const btn = 'px-3 py-1.5 rounded-lg text-xs font-bold border transition-all active:scale-95';
   const selected = rows.filter((r) => r.include).length;
@@ -92,7 +92,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ isOpen, onFinish, onSk
             <div className="flex items-center justify-center gap-2 py-16 text-xs" style={muted}><Loader2 className="w-4 h-4 animate-spin" /> Looking for agents and projects…</div>
           ) : step === 1 ? (
             <div className="flex flex-col gap-2">
-              {AGENTS.map((a) => (
+              {shownAgents({ agentPaths: found }).map((a) => (
                 <div key={a.id} className="rounded-lg border px-3 py-2.5 flex items-center gap-3" style={{ borderColor: t.border, backgroundColor: t.bgMain }}>
                   <span className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0"
                     style={{ backgroundColor: paths[a.id] ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.12)', color: paths[a.id] ? '#22c55e' : '#ef4444' }}>
@@ -134,7 +134,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ isOpen, onFinish, onSk
                   <select value={r.pick} onChange={(e) => setRow(i, { pick: e.target.value, include: true })} aria-label={`Agent for ${r.name}`}
                     className="text-[11px] px-1.5 py-1 rounded border outline-none flex-shrink-0"
                     style={{ backgroundColor: t.bgCard, borderColor: t.border, color: t.textPrimary }}>
-                    {AGENTS.map((a) => <option key={a.id} value={a.id}>{a.name}{paths[a.id] ? '' : ' (not installed)'}</option>)}
+                    {shownAgents({ agentPaths: found }, [r.pick]).map((a) => <option key={a.id} value={a.id}>{a.name}{paths[a.id] ? '' : ' (not installed)'}</option>)}
                   </select>
                 </div>
               ))}

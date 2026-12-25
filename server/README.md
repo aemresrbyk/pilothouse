@@ -7,7 +7,7 @@ Pilothouse relay, which only passes sealed messages along.
 
 ## Run
 
-Needs Node 22+ and the agent CLIs you use (Claude Code, Codex, Gemini CLI, opencode …), signed in on the server.
+Needs Node 22+ and the agent CLIs you use (Claude Code, Codex, Antigravity, opencode …), signed in on the server.
 
 ```sh
 git clone https://github.com/aemresrbyk/pilothouse && cd pilothouse

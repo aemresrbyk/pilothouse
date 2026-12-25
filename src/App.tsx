@@ -8,7 +8,7 @@ import {
   Volume2
 } from 'lucide-react';
 import { useVoice } from './hooks/useVoice';
-import { ProjectItem, ProjectFlags, AppSettings, TabSession, AppTheme, PtyStatus, TabState, InboxEvent, AgentQuota, newlyNear, PendingLaunch, handoffPrompt, agentById, agentBinary, agentFlagPresets } from './types';
+import { ProjectItem, ProjectFlags, AppSettings, TabSession, AppTheme, PtyStatus, TabState, InboxEvent, AgentQuota, newlyNear, PendingLaunch, handoffPrompt, agentById, shownAgents, agentBinary, agentFlagPresets } from './types';
 import { InboxPanel } from './components/InboxPanel';
 import { SetupWizard, SetupResult } from './components/SetupWizard';
 import { isMac, isAppShortcut, keyLabel, tabKeyLabel } from './utils/platform';
@@ -55,6 +55,8 @@ export const App: React.FC = () => {
   const themeConfig: ThemeConfig = useMemo(() => {
     return THEMES[theme] || THEMES[DEFAULT_THEME];
   }, [theme]);
+
+  const agents = useMemo(() => shownAgents(settings, projects.map((p) => p.agent)), [settings.agentPaths, projects]);
 
   const showToast = (message: string, type: 'info' | 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -640,6 +642,8 @@ export const App: React.FC = () => {
                   themeConfig={themeConfig}
                   isActive={isTabActive}
                   agent={agentById(proj.agent)}
+                  agents={agents}
+                  checkUpdates={settings.newestModels !== false}
                   agentBinary={agentBinary(agentById(proj.agent), settings)}
                   flagPresets={agentFlagPresets(settings, proj.agent)}
                   quickCommands={settings.quickCommands}
@@ -866,6 +870,7 @@ export const App: React.FC = () => {
         projects={projects}
         tabStatus={tabStatus}
         quotas={quotas}
+        agents={agents}
         secondReview={!!settings.secondReview}
         events={events}
         awaySince={awaySince}

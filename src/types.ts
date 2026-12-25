@@ -20,6 +20,7 @@ export interface AgentProfile {
   promptArgs: string; // how the CLI takes a first prompt and stays interactive; {p} is the quoted prompt
   modelArgs: string; // {m} = model id
   effortArgs?: string; // {e} = effort level; missing = the CLI has no effort setting
+  legacy?: boolean; // replaced by its maker: offered only where it is installed or already in use
 }
 
 // The model and effort a project runs an agent with; empty = the agent's own default for the account.
@@ -31,14 +32,18 @@ export interface ModelChoice {
 export const AGENTS: AgentProfile[] = [
   { id: 'claude', name: 'Claude Code', command: 'claude', instructionsFile: 'CLAUDE.md', flagPresets: DEFAULT_FLAG_PRESETS, resumeArgs: '--resume {id}', hasHistory: true, promptArgs: '{p}', modelArgs: '--model {m}', effortArgs: '--effort {e}' },
   { id: 'codex', name: 'Codex', command: 'codex', instructionsFile: 'AGENTS.md', flagPresets: ['--full-auto', '--search'], resumeArgs: 'resume {id}', hasHistory: true, promptArgs: '{p}', modelArgs: '-m {m}', effortArgs: '-c model_reasoning_effort={e}' },
-  { id: 'gemini', name: 'Gemini CLI', command: 'gemini', instructionsFile: 'GEMINI.md', flagPresets: ['--yolo'], promptArgs: '-i {p}', modelArgs: '-m {m}' },
-  // Google's successor to Gemini CLI for personal accounts (Gemini CLI now needs an API key for those).
+  { id: 'gemini', name: 'Gemini CLI', command: 'gemini', instructionsFile: 'GEMINI.md', flagPresets: ['--yolo'], promptArgs: '-i {p}', modelArgs: '-m {m}', legacy: true },
+  // Google's successor to Gemini CLI (which only works with a paid API key or a company licence since June 2026).
   { id: 'antigravity', name: 'Antigravity', command: 'agy', instructionsFile: 'GEMINI.md', flagPresets: ['--dangerously-skip-permissions'], resumeArgs: '--conversation {id}', promptArgs: '-i {p}', modelArgs: '--model {m}', effortArgs: '--effort {e}' },
   { id: 'opencode', name: 'opencode', command: 'opencode', instructionsFile: 'AGENTS.md', flagPresets: [], promptArgs: '--prompt {p}', modelArgs: '-m {m}' }
 ];
 
 // Agents with a read-only one-shot mode, so they can take part in a debate (electron/debate.ts).
 export const DEBATE_AGENTS = ['claude', 'codex', 'gemini', 'opencode'];
+
+// The agents to offer: all but the replaced ones this computer doesn't have (inUse: agents a project already runs).
+export const shownAgents = (settings: Pick<AppSettings, 'agentPaths'>, inUse: (string | undefined)[] = []): AgentProfile[] =>
+  AGENTS.filter((a) => !a.legacy || !!settings.agentPaths?.[a.id] || inUse.includes(a.id));
 
 export const agentById = (id?: string): AgentProfile => AGENTS.find((a) => a.id === id) || AGENTS[0];
 
@@ -252,6 +257,7 @@ export interface AppSettings {
   autoApproveRules?: string[]; // phrases; a non-risky approval prompt containing one is answered with its first option
   notificationsEnabled?: boolean;
   secondReview?: boolean; // opt-in: "Review with …" buttons on finished tabs in the Inbox
+  newestModels?: boolean; // open agents on the newest version of their model, and say when an agent is out of date (default on)
   voiceEnabled?: boolean;
   voiceHotkey?: string; // Electron accelerator, default CommandOrControl+Shift+Space
   voiceLanguage?: string; // 'auto' | 'en' | 'tr' …
