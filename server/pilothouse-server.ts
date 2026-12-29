@@ -14,7 +14,7 @@ import readline from 'readline';
 import { createRequire } from 'module';
 import * as pty from 'node-pty';
 import QRCode from 'qrcode';
-import { remoteApi, startRemoteServer, webPairingLink, pairingLink, pushTargets, forgetPushTokens, activityTargets, forgetActivityTokens, webPushTargets, forgetWebPush, vapidKeys, sessionView, audit, RemoteDeps } from '../electron/remote';
+import { remoteApi, startRemoteServer, webPairingLink, pairingLink, pushTargets, forgetPushTokens, activityTargets, forgetActivityTokens, webPushTargets, forgetWebPush, vapidKeys, sessionView, approvalPush, audit, RemoteDeps } from '../electron/remote';
 import { startRelayLink } from '../electron/relayLink';
 import { Screen } from '../electron/screen';
 import { newActivity, noteOutput, nextStatus, hitLimit, Activity } from '../electron/activity';
@@ -138,7 +138,7 @@ setInterval(() => {
     if (status !== 'waiting' && !(status === 'idle' && prev === 'running' && t.act.lastInput)) continue;
     const v = sessionView({ id, cwd: t.cwd, status, buf: t.buf }, projects);
     const msg = status === 'waiting'
-      ? { title: v.project, body: v.summary || 'Needs your approval', category: v.choices.length >= 2 ? (v.risk === 'danger' ? 'APPROVAL_RISKY' : 'APPROVAL') : undefined, data: { sid: id, sig: v.sig } }
+      ? approvalPush(v)
       : { title: v.project, body: t.limited ? 'Usage limit reached.' : 'Finished. Your turn.', data: { sid: id } };
     push(msg);
   }

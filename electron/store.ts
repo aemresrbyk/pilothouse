@@ -84,6 +84,8 @@ export class StorageManager {
       return { projects, settings };
     } catch (err) {
       console.error('Failed to read config file:', err);
+      // The next save would replace it: keep a copy, so the projects and settings in it can be recovered by hand.
+      try { fs.copyFileSync(DATA_FILE, `${DATA_FILE}.broken-${Date.now()}`); } catch {}
       return {
         projects: [],
         settings: DEFAULT_SETTINGS
@@ -93,7 +95,10 @@ export class StorageManager {
 
   private saveDirect(data: StoredData) {
     try {
-      fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf-8');
+      // Write then rename: a crash or a full disk mid-write must never leave half a config.
+      const tmp = `${DATA_FILE}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
+      fs.renameSync(tmp, DATA_FILE);
     } catch (err) {
       console.error('Failed to save config data:', err);
     }

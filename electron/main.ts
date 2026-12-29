@@ -12,7 +12,7 @@ import { getAvailableTerminals, launchInTerminal, buildClaudeCommand } from './t
 import { listProjectFiles, readFileContent, getProjectSessions, getCodexSessions, readTranscript, lastTurn, searchHistory, isSessionFile, saveFileContent, getGitStatusDetails, getSystemHealth, detectRunCommands, listMemoryFiles } from './scanner';
 import { startControlServer, CONTROL_FILE, stripAnsi, pasteText } from './control';
 import { Activity, newActivity, noteOutput, nextStatus, hitLimit } from './activity';
-import { startRemoteServer, remoteApi, webPairingLink, viewOnlyLink, RemoteDeps, pairingLink, resetPairCode, revokeDevice, listDevices, pushTargets, forgetPushTokens, activityTargets, forgetActivityTokens, webPushTargets, forgetWebPush, vapidKeys, sessionView, autoChoice, isRefusal, audit } from './remote';
+import { startRemoteServer, remoteApi, webPairingLink, viewOnlyLink, RemoteDeps, pairingLink, resetPairCode, revokeDevice, listDevices, pushTargets, forgetPushTokens, activityTargets, forgetActivityTokens, webPushTargets, forgetWebPush, vapidKeys, sessionView, approvalPush, autoChoice, audit } from './remote';
 import { apnsConfig, sendPush, sendWebPush, sendActivity, PushMessage } from './push';
 import { agentOfCommand, agentQuotas, withClaudeStatus, ensureClaudeStatusHook } from './usage';
 import http from 'http';
@@ -352,7 +352,9 @@ let remoteError = '';
 // (usepilothouse.com/app from any browser, no Tailscale). The relay part needs no extra setup, so it always runs.
 let relay: ReturnType<typeof startRelayLink> | null = null;
 const remoteOn = () => !!(remote || relay);
+let remoteTurn = 0;
 async function applyRemote(enabled: boolean) {
+  const turn = ++remoteTurn;
   remote?.server.close();
   remote = null;
   relay?.stop();
@@ -392,6 +394,8 @@ async function applyRemote(enabled: boolean) {
   };
   relay = startRelayLink(remoteApi(deps));
   const r = await startRemoteServer(deps);
+  // Switched off (or on again) while this one was starting: it must not stay open.
+  if (turn !== remoteTurn) { if ('server' in r) r.server.close(); return; }
   if ('error' in r) remoteError = r.error; else remote = r;
 }
 const remoteInfo = () => ({
@@ -425,14 +429,8 @@ function onAgentStatus(id: string, m: { cwd: string; buf: string; act: Activity 
   }
   // A tab that never got a message only replayed its startup (a resumed session): nothing finished for you.
   if (status === 'idle' && !m.act.lastInput) return;
-  const deny = v.choices.find(c => isRefusal(c.label)) || v.choices[v.choices.length - 1];
   const msg = status === 'waiting'
-    ? {
-        title: v.project,
-        body: v.summary || 'Needs your approval',
-        category: v.choices.length >= 2 ? (v.risk === 'danger' ? 'APPROVAL_RISKY' : 'APPROVAL') : undefined,
-        data: { sid: id, sig: v.sig, approve: v.choices[0]?.key, deny: deny?.key }
-      }
+    ? approvalPush(v)
     : { title: v.project, body: limited ? 'Usage limit reached.' : 'Finished. Your turn.', data: { sid: id } };
   pushToPhones(msg);
 }

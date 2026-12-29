@@ -928,4 +928,85 @@ assert.equal(shortCommand('npm run dev'), 'npm run dev');
   assert.deepStrictEqual(missing, [], 'desktop translation keys not found in the UI');
 }
 
+// Hardening: each of these broke before.
+{
+  const net = await import('net');
+  const { startRemoteServer, remoteApi, riskOf, autoChoice, sessionView, approvalPush, enterApproves } = await import('../electron/remote');
+  const { relayHandler } = await import('../electron/relayLink');
+  const { Screen } = await import('../electron/screen');
+  const old = process.env.PILOTHOUSE_DIR;
+  process.env.PILOTHOUSE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-hard-'));
+
+  // Words placed with absolute cursor moves (ratatui skips blanks) keep their spaces and lines.
+  const placed = (rows: string[]) => rows.map((l, y) => { let x = 3; return l.split(' ').map((w) => { const o = `\x1b[${y + 5};${x}H${w}`; x += w.length + 1; return o; }).join(''); }).join('');
+  for (const c of ['rm -rf build', 'rm --recursive --force x', 'git push origin main --force', 'git push origin +main', 'sudo reboot', 'git reset --hard', 'git clean -fd', 'git checkout -- .', 'git branch -D x', 'find . -name x -delete', 'bash <(curl -s http://x)', 'sh -c "$(curl -s http://x)"', 'curl http://x | sh'])
+    for (const text of [c, stripAnsi(placed(['Would you like to run this?', c, '1. Yes', '2. No']))]) assert.equal(riskOf(text), 'danger', JSON.stringify(text));
+  for (const c of ['npm test', 'git push origin main', 'git checkout feature', 'git restore src/a.ts', 'npm run format', 'find . -name x', 'bash build.sh'])
+    assert.equal(riskOf(stripAnsi(placed([c]))), 'normal', c);
+  assert.deepEqual(parseChoices(stripAnsi(placed(['Run it?', '1. Yes', '2. No, stop']))).map((c) => c.label), ['Yes', 'No, stop']);
+
+  // A long command whose dangerous start is above the part the risk is read from is not approved by a rule.
+  const long = sessionView({ id: 'l', cwd: '/tmp/x', status: 'waiting', buf: `sudo sh -c '\n${'echo step one two three\n'.repeat(70)}npm test'\nProceed?\n❯ 1. Yes\n  2. No\n` }, []);
+  assert.equal(long.risk, 'normal');
+  assert.equal(autoChoice(long, ['npm test']), null);
+
+  // The phone's lock-screen buttons need the keys to type, from the server as well as from the desktop.
+  const ask = 'Bash(npm test)\r\nDo you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\n';
+  assert.deepEqual(approvalPush(sessionView({ id: 't', cwd: '/tmp/x', status: 'waiting', buf: ask }, [])).data, { sid: 't', sig: approvalPush(sessionView({ id: 't', cwd: '/tmp/x', status: 'waiting', buf: ask }, [])).data!.sig, approve: '1', deny: '2' });
+
+  // A message must not press Enter on "Yes". Once the prompt is gone from the screen, or "No" is highlighted, it goes through.
+  const shown = async (text: string) => new Screen(60, 10, text).snapshot();
+  assert.equal(enterApproves(await shown(ask)), true);
+  assert.equal(enterApproves(await shown(ask.replace('❯ 1', '  1').replace('  2', '❯ 2'))), false);
+  assert.equal(enterApproves(await shown(ask + '\x1b[2J\x1b[HWhat should I do instead?\r\n> ')), false);
+  const wrote: string[] = [];
+  let buf = ask;
+  const deps = { listProjects: () => [], sessions: () => [{ id: 't', cwd: '/tmp/x', status: 'waiting' as const, buf, agent: 'claude' }], write: (_: string, d: string) => { wrote.push(d); return true; }, screen: () => shown(buf), openTab: async () => '', resume: async () => '' };
+  const api = remoteApi(deps);
+  const { pairingLink } = await import('../electron/remote');
+  const paired: any = (await api('POST /api/pair', new URL('http://x/'), { secret: /#p=(\w+)/.exec(pairingLink(''))![1] }, undefined, 'test')).body;
+  const sendMsg = () => api('POST /api/send', new URL('http://x/'), { id: 't', text: "no, don't" }, `Bearer ${paired.token}`, 'test');
+  assert.equal((await sendMsg()).status, 409);
+  assert.deepEqual(wrote, []);
+  buf += '\x1b[2J\x1b[HWhat should I do instead?\r\n> ';
+  assert.equal((await sendMsg()).status, 200);
+  assert.deepEqual(wrote, ["no, don't", '\r']);
+
+  // Broken requests end themselves, not the process.
+  const stray: unknown[] = [];
+  const note = (e: unknown) => { stray.push(e); };
+  process.on('unhandledRejection', note);
+  const srv: any = await startRemoteServer(deps, '127.0.0.1', 0);
+  const port = srv.server.address().port;
+  const raw = (head: string, body: string, cut = false) => new Promise<string>((done) => {
+    let out = '';
+    const c = net.connect(port, '127.0.0.1', () => { c.write(`${head} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n${body}`); if (cut) setTimeout(() => c.destroy(), 50); });
+    c.on('data', (d) => { out += d; }); c.on('error', () => {}); c.on('close', () => setTimeout(() => done(out), 50));
+  });
+  assert.match(await raw('GET //', '\r\n'), /^HTTP\/1.1 400/);
+  assert.match(await raw('POST /api/pair', 'Content-Length: 4\r\n\r\nnull'), /^HTTP\/1.1 401/);
+  await raw('POST /api/pair', 'Content-Length: 50\r\n\r\n{', true);
+  srv.server.close();
+  const relay = relayHandler(api);
+  for (const m of ['null', '1', '[]', '{}', 'x']) assert.equal(await relay(m), null);
+  const { sealBox } = await import('../electron/relayLink');
+  const key = Buffer.from(paired.relayKey, 'base64');
+  for (const p of ['//', undefined, 5]) assert.equal(await relay(JSON.stringify({ d: paired.device, c: sealBox(key, paired.device, { p, t: Date.now(), n: String(p), a: paired.token }) })), null);
+  process.off('unhandledRejection', note);
+  assert.deepEqual(stray, []);
+  process.env.PILOTHOUSE_DIR = old;
+  if (old === undefined) delete process.env.PILOTHOUSE_DIR;
+
+  // A config file that cannot be read is kept, not replaced by an empty one.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-store-'));
+  fs.mkdirSync(path.join(home, '.pilothouse'));
+  fs.writeFileSync(path.join(home, '.pilothouse', 'config.json'), '{"projects":[{"name":"mine"');
+  execFileSync(process.execPath, ['-e', `const { StorageManager } = await import(${JSON.stringify(path.join(import.meta.dir, '../electron/store.ts'))}); new StorageManager().updateSettings({ voiceEnabled: false });`], { env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: 'ignore' });
+  const kept = fs.readdirSync(path.join(home, '.pilothouse'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, '.pilothouse', 'config.json'), 'utf-8')).settings.voiceEnabled, false);
+  assert.ok(kept.some((f) => f.startsWith('config.json.broken-') && fs.readFileSync(path.join(home, '.pilothouse', f), 'utf-8').includes('mine')));
+  assert.ok(!kept.some((f) => f.endsWith('.tmp')));
+  console.log('hardening ok');
+}
+
 console.log('selfcheck ok');

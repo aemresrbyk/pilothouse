@@ -37,7 +37,7 @@ export function relayHandler(api: Api, now = () => Date.now()) {
   // loc: the device's approximate location as the relay saw it (city, country), outside the sealed box.
   return async (msg: string, loc?: string): Promise<string | null> => {
     let env: { d?: unknown; c?: unknown };
-    try { env = JSON.parse(msg); } catch { return null; }
+    try { env = JSON.parse(msg) ?? {}; } catch { return null; }
     const d = String(env.d ?? ''), c = String(env.c ?? '');
     if (!c || c.length > 400_000) return null;
     const state = remoteState();
@@ -57,10 +57,11 @@ export function relayHandler(api: Api, now = () => Date.now()) {
     }
     if (!key || !req) return null;
     const t = now();
+    if (typeof req.p !== 'string' || !URL.canParse(req.p, 'https://relay.invalid')) return null;
     if (typeof req.t !== 'number' || Math.abs(t - req.t) > MAX_SKEW || typeof req.n !== 'string' || seen.has(req.n)) return null;
     seen.set(req.n, t);
     for (const [n, at] of seen) if (t - at > 2 * MAX_SKEW) seen.delete(n);
-    const url = new URL(String(req.p || '/'), 'https://relay.invalid');
+    const url = new URL(req.p, 'https://relay.invalid');
     const method = req.m === 'POST' ? 'POST' : 'GET';
     // Pairing works only through the pairing route; a device id must match the token it presents.
     if (d === 'pair' && url.pathname !== '/api/pair') return null;
@@ -86,8 +87,9 @@ export function startRelayLink(api: Api) {
     ws.onmessage = async (e) => {
       let m: { from?: string; data?: string; loc?: string };
       try { m = JSON.parse(String(e.data)); } catch { return; }
-      if (!m.from || typeof m.data !== 'string') return;
-      const out = await handle(m.data, m.loc);
+      if (!m?.from || typeof m.data !== 'string') return;
+      // One bad message must not end the process (pilothouse-server) with every agent in it.
+      const out = await handle(m.data, m.loc).catch((err) => { console.error('Relay message:', err.message); return null; });
       if (out && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ to: m.from, data: out }));
     };
     ws.onclose = () => {
