@@ -15,7 +15,7 @@ import { parseChoices, Choice } from '../src/utils/inbox';
 import type { ProjectItem, PtyStatus } from '../src/types';
 import { REMOTE_PAGE } from './remotePage';
 import type { Snapshot } from './screen';
-import { WebPushSub, validWebPush, newVapidKeys } from './push';
+import { WebPushSub, validWebPush, newVapidKeys, PushMessage } from './push';
 import { REMOTE_ICON_PNG } from './remoteIcon';
 import { claudeUsage, codexUsage, projectTodos, AgentUsage } from './usage';
 import { AGENTS } from '../src/types';
@@ -76,7 +76,10 @@ export function tailscaleIp(): string | undefined {
 
 // Commands that can destroy work or leak it. A match makes the phone ask twice and blocks auto-approval.
 const DANGER_RE = [
-  /\brm\s+(-\w*[rf]\w*\s+)+/, /\bgit\s+push\b.*(--force|\s-f\b)/, /\bgit\s+reset\s+--hard/, /\bgit\s+clean\s+-\w*f/,
+  /\brm\s+(-\w*[rf]\w*\s+)+/i, /\brm\s.*--(recursive|force)\b/, /\bfind\b.*\s-delete\b/,
+  /\bgit\s+push\b.*(--force|\s-f\b|--mirror|--delete|\s\+\w)/, /\bgit\s+reset\s+--hard/, /\bgit\s+clean\s+(-\w*f|--force)/,
+  /\bgit\s+(checkout|restore)\s+(--\s+)?\.(\s|$)/m, /\bgit\s+branch\s+-D\b/, /\bgit\s+stash\s+(drop|clear)\b/,
+  /\b(ba|z)?sh\b[^\n]*[<$]\(\s*(curl|wget)\b/,
   /\bdrop\s+(table|database|schema)\b/i, /\btruncate\s+table\b/i, /\b(curl|wget)\b[^|\n]*\|\s*(ba|z)?sh\b/,
   /\bsudo\b/, /\bchmod\s+(-R\s+)?777\b/, /\bmkfs\b/, /\bdd\s+if=/, /\bkubectl\s+delete\b/, /\bterraform\s+(destroy|apply)\b/,
   /\b(npm|pnpm|yarn)\s+publish\b/, /\bdeploy\b/i, /\.env\b/, /\bssh\s/
@@ -143,11 +146,31 @@ export function sessionView(s: RemoteSession, projects: ProjectItem[]) {
 }
 export type SessionView = ReturnType<typeof sessionView>;
 
+// The notification for a tab that waits for you. approve/deny: what the lock-screen buttons on the phone type.
+export function approvalPush(v: SessionView): PushMessage {
+  const deny = v.choices.find(c => isRefusal(c.label)) || v.choices[v.choices.length - 1];
+  return {
+    title: v.project,
+    body: v.summary || 'Needs your approval',
+    category: v.choices.length >= 2 ? (v.risk === 'danger' ? 'APPROVAL_RISKY' : 'APPROVAL') : undefined,
+    data: { sid: v.id, sig: v.sig, approve: v.choices[0]?.key, deny: deny?.key }
+  };
+}
+
+// True when Enter would say yes: a prompt is on the screen now and its highlighted option is an approval. The screen,
+// not the output, because the output still holds a prompt that was answered a moment ago.
+export function enterApproves(snap: Snapshot): boolean {
+  const lines = snap.lines.map(l => l.map(r => r[0]).join(''));
+  if (parseChoices(lines.join('\n')).length < 2) return false;
+  return lines.some(l => /^[\s│┃|]*[❯›>●]\s*[1-9][.)]\s+(yes|allow|approve|accept|proceed|run)\b/i.test(l));
+}
+
 // Auto-approval rules (Settings): plain phrases; if one appears in a prompt that is not risky, pick its first option.
 // shortcut: matches the terminal text near the prompt, so a phrase that also appears in the agent's own output can
 // match; the risky-command guard and the audit log bound the damage. Upgrade to agent hooks for exact tool names.
 export function autoChoice(v: SessionView, rules: string[]): Choice | null {
-  if (v.status !== 'waiting' || v.risk === 'danger' || v.choices.length < 2 || isRefusal(v.choices[0].label)) return null;
+  // The whole kept text, not only the end the risk is read from: a long command can start above it.
+  if (v.status !== 'waiting' || v.risk === 'danger' || riskOf(v.tail) === 'danger' || v.choices.length < 2 || isRefusal(v.choices[0].label)) return null;
   const prompt = v.tail.slice(-800).toLowerCase();
   return rules.some(r => r.trim() && prompt.includes(r.trim().toLowerCase())) ? v.choices[0] : null;
 }
@@ -513,6 +536,9 @@ export function remoteApi(deps: RemoteDeps) {
       if (route === 'POST /api/send') {
         const text = String(body.text || '').trim();
         if (!text) return reply(400, { error: 'text required' });
+        // A message ends with Enter, and Enter on an open approval prompt picks its highlighted "Yes".
+        const snap = v.status === 'waiting' ? await deps.screen(v.id) : null;
+        if (snap && enterApproves(snap)) return reply(409, { error: 'The agent is asking for approval. Answer that first, then send your message.' });
         const raw = deps.sessions().find(x => x.id === v.id)!;
         deps.write(v.id, pasteText(raw.buf, text, !!raw.agent));
         // Enter separately, or agent TUIs treat it as part of a paste.
@@ -579,7 +605,7 @@ export function startRemoteServer(deps: RemoteDeps, ip = tailscaleIp(), port = R
   remoteState();
 
   const api = remoteApi(deps);
-  const server = http.createServer(async (req, res) => {
+  const answer = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const send = (code: number, body: unknown) => {
       res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
@@ -604,11 +630,16 @@ export function startRemoteServer(deps: RemoteDeps, ip = tailscaleIp(), port = R
     if (req.method === 'POST') {
       let raw = '';
       for await (const chunk of req) { raw += chunk; if (raw.length > 20_000) return send(413, { error: 'too large' }); }
-      try { body = raw ? JSON.parse(raw) : {}; } catch { return send(400, { error: 'bad json' }); }
+      try { body = (raw && JSON.parse(raw)) || {}; } catch { return send(400, { error: 'bad json' }); }
     }
 
     const r = await api(route, url, body, req.headers.authorization, req.socket.remoteAddress, `Tailscale ${req.socket.remoteAddress || ''}`.trim());
     return send(r.status, r.body);
+  };
+  // Anything thrown here (a broken address, a connection cut in the middle of a request) ends that request only. Left
+  // unhandled it would end pilothouse-server, and every agent in it.
+  const server = http.createServer((req, res) => {
+    answer(req, res).catch(() => { if (res.headersSent) res.destroy(); else { res.writeHead(400); res.end(); } });
   });
 
   return new Promise(resolve => {

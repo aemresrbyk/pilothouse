@@ -34,11 +34,15 @@ export function findProject(projects: ProjectItem[], query: string): ProjectItem
 }
 
 export function stripAnsi(s: string): string {
+  let row = '';
   return s
     // TUIs (Claude Code) move the cursor right instead of printing spaces; keep the words apart.
     .replace(/\x1b\[(\d*)C/g, (_m, n) => ' '.repeat(Math.min(Number(n) || 1, 200)))
     // ...or jump to an absolute column (CHA, ESC[nG); the column is unknown here, so one space keeps words apart.
     .replace(/\x1b\[\d*G/g, ' ')
+    // ...or to a row and column (CUP, ESC[r;cH). TUIs that draw this way (ratatui) skip the blanks, so without this
+    // "rm -rf" would read "rm-rf" and pass the risky-command check. Same row: a space, another row: a new line.
+    .replace(/\x1b\[(\d*)(?:;\d*)?[Hf]/g, (_m, r) => { const same = (r || '1') === row; row = r || '1'; return same ? ' ' : '\n'; })
     .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
     // Character set switches (ESC ( B …) would otherwise leave a stray "(B".

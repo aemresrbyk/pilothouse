@@ -300,7 +300,7 @@ export const REMOTE_PAGE = `<!doctype html>
     var go = el('button', null, 'Send');
     function sendIt() {
       var t = input.value.trim(); if (!t) return;
-      api('POST', '/api/send', { id: s.id, text: t }, s.c).then(function (r) { if (r.status !== 200) msg.textContent = r.body.error; input.value = ''; input.blur(); last = ''; load(); });
+      api('POST', '/api/send', { id: s.id, text: t }, s.c).then(function (r) { if (r.status !== 200) { msg.textContent = r.body.error; return; } input.value = ''; input.blur(); last = ''; load(); });
     }
     go.onclick = sendIt;
     input.onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendIt(); } };
@@ -384,7 +384,7 @@ export const REMOTE_PAGE = `<!doctype html>
   document.getElementById('tclose').onclick = closeTerm;
   function sendTerm() {
     var t = tin.value.trim(); if (!t || !termId) return;
-    api('POST', '/api/send', { id: termId, text: t }, termC).then(function (r) { if (r.status !== 200) msg.textContent = r.body.error; tin.value = ''; drawScreen(); });
+    api('POST', '/api/send', { id: termId, text: t }, termC).then(function (r) { if (r.status !== 200) { msg.textContent = r.body.error; return; } tin.value = ''; drawScreen(); });
   }
   document.getElementById('tsend').onclick = sendTerm;
   tin.onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendTerm(); } };
